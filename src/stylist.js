@@ -7,7 +7,7 @@
  * dressing for the weather, variety, and what this user has liked or
  * passed on before.
  */
-import { COLOR_BY_KEY, MATERIALS, OCCASION_BY_KEY, PATTERN_LEVEL, TYPES } from './catalog';
+import { COLOR_BY_KEY, MATERIALS, OCCASION_BY_KEY, PATTERN_LEVEL, TYPES, BASE_SHIRTS } from './catalog';
 import { AESTHETIC_BY_KEY } from './aesthetics';
 import { accentHarmony, awkwardPairing, classicPairing, hslOf, hueDistance, isAccent, isNeutral } from './color';
 
@@ -166,7 +166,10 @@ export function scoreOutfit(items, ctx) {
   const occ = occasionFor(ctx);
   const vibe = AESTHETIC_BY_KEY[ctx.aesthetic];
   const by = (cat) => items.find((i) => typeOf(i).cat === cat);
-  const top = by('top');
+  // With a layered top (quarter-zip over a tee) the outer one is "the top".
+  const tops = items.filter((i) => typeOf(i).cat === 'top');
+  const top = tops.find((i) => typeOf(i).needsBase) || tops[0];
+  const under = tops.find((i) => i !== top);
   const bottom = by('bottom');
   const one = by('onepiece');
   const outer = by('outerwear');
@@ -291,7 +294,7 @@ export function scoreOutfit(items, ctx) {
   // --- weather ---
   const band = weatherBand(ctx.tempF);
   if (band !== 'unknown') {
-    const warmth = (upper ? warmthOf(upper) : 0) + (outer ? warmthOf(outer) : 0) + (bottom ? warmthOf(bottom) * 0.5 : 0);
+    const warmth = (upper ? warmthOf(upper) : 0) + (under ? warmthOf(under) * 0.5 : 0) + (outer ? warmthOf(outer) : 0) + (bottom ? warmthOf(bottom) * 0.5 : 0);
     const need = WARMTH_NEED[band];
     if (warmth < need - 0.75) minus(6 * (need - warmth), `Might be too cold for ${ctx.tempF}°`);
     else if (warmth > need + 2.5) minus(4 * (warmth - need - 2.5), `Might be too warm for ${ctx.tempF}°`);
@@ -447,8 +450,17 @@ export function generateOutfits(items, ctx, count = 8) {
   else if (need === 'required') outers = outerPool.length ? outerPool : [null];
   else outers = [null, ...outerPool];
 
+  // A quarter-zip, cardigan or sweater vest is never worn on its own: it
+  // always gets a shirt underneath.
+  const shirtsUnder = items
+    .filter((i) => BASE_SHIRTS.includes(i.type) && itemAllowed(i, ctx))
+    .sort((a, b) => itemFit(b, ctx, occ) - itemFit(a, ctx, occ))
+    .slice(0, 4);
   const bases = [];
-  for (const t of tops) for (const b of bottoms) bases.push([t, b]);
+  for (const t of tops) {
+    const unders = typeOf(t).needsBase ? shirtsUnder : [null];
+    for (const u of unders) for (const b of bottoms) bases.push([t, u, b].filter(Boolean));
+  }
   for (const o of ones) bases.push([o]);
 
   const rand = rng(ctx.seed || 1);

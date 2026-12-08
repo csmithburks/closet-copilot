@@ -1,4 +1,8 @@
+// Shirts that can be worn under a quarter-zip, cardigan or sweater vest.
+export const BASE_SHIRTS = ['tshirt', 'polo', 'henley', 'oxford', 'linen_shirt', 'knit_polo', 'flannel', 'dress_shirt', 'blouse'];
+
 // What kinds of clothes exist, with sensible defaults the style engine uses.
+
 // formality: 1 (gym/lounge) … 5 (black tie). warmth: 0 (hot-weather) … 3 (winter).
 
 export const CATEGORIES = [
@@ -25,9 +29,9 @@ export const TYPES = {
   blouse: { cat: 'top', label: 'Blouse', formality: 3, warmth: 1 },
   sweater: { cat: 'top', label: 'Sweater', formality: 3, warmth: 2 },
   turtleneck: { cat: 'top', label: 'Turtleneck', formality: 3, warmth: 2 },
-  cardigan: { cat: 'top', label: 'Cardigan', formality: 3, warmth: 2 },
-  quarter_zip: { cat: 'top', label: 'Quarter-zip pullover', formality: 2, warmth: 2 },
-  sweater_vest: { cat: 'top', label: 'Sweater vest', formality: 3, warmth: 1 },
+  cardigan: { cat: 'top', label: 'Cardigan', formality: 3, warmth: 2, needsBase: true },
+  quarter_zip: { cat: 'top', label: 'Quarter-zip pullover', formality: 2, warmth: 2, needsBase: true },
+  sweater_vest: { cat: 'top', label: 'Sweater vest', formality: 3, warmth: 1, needsBase: true },
   jersey: { cat: 'top', label: 'Sports / team jersey', formality: 1, warmth: 0 },
   sweatshirt: { cat: 'top', label: 'Sweatshirt', formality: 1, warmth: 2 },
   hoodie: { cat: 'top', label: 'Hoodie', formality: 1, warmth: 2 },
