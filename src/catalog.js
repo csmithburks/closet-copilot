@@ -1,4 +1,4 @@
-// Shirts that can be worn under a quarter-zip, cardigan or sweater vest.
+// Shirts that can be worn under a quarter-zip, cardigan, sweater vest, hoodie or sweatshirt.
 export const BASE_SHIRTS = ['tshirt', 'polo', 'henley', 'oxford', 'linen_shirt', 'knit_polo', 'flannel', 'dress_shirt', 'blouse'];
 
 // What kinds of clothes exist, with sensible defaults the style engine uses.
@@ -33,8 +33,8 @@ export const TYPES = {
   quarter_zip: { cat: 'top', label: 'Quarter-zip pullover', formality: 2, warmth: 2, needsBase: true },
   sweater_vest: { cat: 'top', label: 'Sweater vest', formality: 3, warmth: 1, needsBase: true },
   jersey: { cat: 'top', label: 'Sports / team jersey', formality: 1, warmth: 0 },
-  sweatshirt: { cat: 'top', label: 'Sweatshirt', formality: 1, warmth: 2 },
-  hoodie: { cat: 'top', label: 'Hoodie', formality: 1, warmth: 2 },
+  sweatshirt: { cat: 'top', label: 'Sweatshirt', formality: 1, warmth: 2, needsBase: true },
+  hoodie: { cat: 'top', label: 'Hoodie', formality: 1, warmth: 2, needsBase: true },
   // bottoms
   jeans: { cat: 'bottom', label: 'Jeans', formality: 2, warmth: 1 },
   chinos: { cat: 'bottom', label: 'Chinos', formality: 3, warmth: 1 },

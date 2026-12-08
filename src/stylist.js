@@ -450,7 +450,7 @@ export function generateOutfits(items, ctx, count = 8) {
   else if (need === 'required') outers = outerPool.length ? outerPool : [null];
   else outers = [null, ...outerPool];
 
-  // A quarter-zip, cardigan or sweater vest is never worn on its own: it
+  // A quarter-zip, cardigan, sweater vest, hoodie or sweatshirt is never worn on its own: it
   // always gets a shirt underneath.
   const shirtsUnder = items
     .filter((i) => BASE_SHIRTS.includes(i.type) && itemAllowed(i, ctx))
