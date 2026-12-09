@@ -78,6 +78,7 @@ export function tempFor(weather, time) {
 // How much room a piece takes; adding it to the bag costs this many score points.
 function bulk(item) {
   const t = typeOf(item);
+  if (t.cat === 'accessory') return 1;
   if (t.cat === 'shoes') return 16;
   if (t.cat === 'outerwear') return warmthOf(item) >= 3 ? 16 : 12;
   if (t.cat === 'bottom') return 7;
@@ -101,7 +102,7 @@ export const isCore = (item) => ['top', 'bottom', 'onepiece'].includes(typeOf(it
 // On how many days of a trip a piece can be worn.
 export function maxWears(item, bag) {
   const t = typeOf(item);
-  if (t.cat === 'shoes' || t.cat === 'outerwear') return Infinity;
+  if (t.cat === 'shoes' || t.cat === 'outerwear' || t.cat === 'accessory') return Infinity;
   const base = WEARS[item.type] ?? 2;
   // Packing light: gym kit gets a second outing.
   return Math.min(MAX_DAYS, bag === 'carryon' && t.athletic ? base + 1 : base);
@@ -229,7 +230,7 @@ export function planTrip({ items, days, prefs, feedback, bag = 'carryon', avoid 
   const wears = Object.fromEntries(Object.entries(wornOn).map(([id, d]) => [id, d.size]));
   const byId = Object.fromEntries(closet.map((i) => [i.id, i]));
   const original = Object.fromEntries(items.map((i) => [i.id, i]));
-  const CAT_ORDER = { outerwear: 0, top: 1, onepiece: 2, bottom: 3, shoes: 4 };
+  const CAT_ORDER = { outerwear: 0, top: 1, onepiece: 2, bottom: 3, shoes: 4, accessory: 5 };
   const pack = Object.keys(wears)
     .map((id) => ({ item: original[id], wears: wears[id] }))
     .sort((a, b) => (CAT_ORDER[typeOf(a.item).cat] ?? 9) - (CAT_ORDER[typeOf(b.item).cat] ?? 9) || b.wears - a.wears);
@@ -296,10 +297,8 @@ export function essentials({ days, plan, trip, items }) {
   add('underwear', 'Underwear', n + 1 + workouts, `${n} day${n === 1 ? '' : 's'} + a spare${workouts ? ' + workouts' : ''}`);
   add('socks', 'Socks', n + 1 + workouts, formal ? 'include dress socks' : '');
   if (nights) add('sleepwear', 'Sleepwear', nights >= 6 ? 2 : 1);
-  if (dressy) {
-    const own = items.find((i) => i.type === 'belt');
-    add('belt', own ? own.name : 'Belt', 1, 'for trousers or jeans');
-  }
+  const packedTypes = new Set(packed.map((i) => i.type));
+  if (dressy && !packedTypes.has('belt')) add('belt', 'Belt', 1, 'for trousers or jeans — none in your closet');
   if (formal) add('tie', 'Tie / dress accessories', 1, 'business formal days');
   if (workouts) add('gym', 'Earbuds & water bottle', 1, `${workouts} workout${workouts === 1 ? '' : 's'}`);
   if (trip.beach) {
@@ -307,7 +306,14 @@ export function essentials({ days, plan, trip, items }) {
     add('sandals', 'Flip-flops', 1, 'beach / pool');
   }
   if (anyRain) add('umbrella', 'Compact umbrella', 1, 'rain in the forecast');
-  if (anySnow || (coldest != null && coldest <= 36)) add('cold', 'Hat, gloves & scarf', 1, anySnow ? 'snow expected' : `lows near ${coldest}°`);
+  if (anySnow || (coldest != null && coldest <= 36)) {
+    const kit = [
+      !['beanie', 'brim_hat', 'hat'].some((x) => packedTypes.has(x)) && 'hat',
+      !packedTypes.has('gloves') && 'gloves',
+      !packedTypes.has('scarf') && 'scarf',
+    ].filter(Boolean);
+    if (kit.length) add('cold', kit.join(', ').replace(/^./, (c) => c.toUpperCase()), 1, anySnow ? 'snow expected' : `lows near ${coldest}°`);
+  }
   if (trip.beach || (hottest != null && hottest >= 75)) add('sun', 'Sunglasses & sunscreen', 1, trip.beach ? 'beach / pool' : `highs near ${hottest}°`);
   add('toiletries', 'Toiletry kit', 1, bagNote(trip.bag));
   add('meds', 'Medications', 1);

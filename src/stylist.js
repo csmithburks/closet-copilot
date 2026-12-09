@@ -7,7 +7,7 @@
  * dressing for the weather, variety, and what this user has liked or
  * passed on before.
  */
-import { COLOR_BY_KEY, MATERIALS, OCCASION_BY_KEY, PATTERN_LEVEL, TYPES, BASE_SHIRTS } from './catalog';
+import { COLOR_BY_KEY, MATERIALS, OCCASION_BY_KEY, PATTERN_LEVEL, TYPES, BASE_SHIRTS, BELTED } from './catalog';
 import { AESTHETIC_BY_KEY } from './aesthetics';
 import { accentHarmony, awkwardPairing, classicPairing, hslOf, hueDistance, isAccent, isNeutral } from './color';
 
@@ -160,11 +160,19 @@ function itemFit(item, ctx, occ) {
 // ---------- scoring ----------
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-export const outfitSignature = (items) => items.map((i) => i.id).sort().join('+');
+// Accessories don't make an outfit different: the same clothes with another belt are the same look.
+export const outfitSignature = (items) =>
+  items
+    .filter((i) => typeOf(i).cat !== 'accessory')
+    .map((i) => i.id)
+    .sort()
+    .join('+');
 
 export function scoreOutfit(items, ctx) {
   const occ = occasionFor(ctx);
   const vibe = AESTHETIC_BY_KEY[ctx.aesthetic];
+  // Accessories are added after scoring and don't change it.
+  items = items.filter((i) => typeOf(i).cat !== 'accessory');
   const by = (cat) => items.find((i) => typeOf(i).cat === cat);
   // With a layered top (quarter-zip over a tee) the outer one is "the top".
   const tops = items.filter((i) => typeOf(i).cat === 'top');
@@ -172,7 +180,11 @@ export function scoreOutfit(items, ctx) {
   const under = tops.find((i) => i !== top);
   const bottom = by('bottom');
   const one = by('onepiece');
-  const outer = by('outerwear');
+  // Up to two outer layers: a jacket and a coat over it. The coat is what shows.
+  const outers = items.filter((i) => typeOf(i).cat === 'outerwear');
+  const coat = outers.find((i) => typeOf(i).coat);
+  const outer = coat || outers[0];
+  const jacket = outers.find((i) => i !== outer);
   const shoes = by('shoes');
   const upper = one || top;
   const lower = one || bottom;
@@ -196,7 +208,7 @@ export function scoreOutfit(items, ctx) {
   const diff = Math.abs(avg - occ.target);
   score -= diff * 8;
   if (diff <= 0.5) plus(4, `Right level of dressiness for ${occ.label.toLowerCase()}`);
-  const blazerJeans = outer?.type === 'blazer' && bottom?.type === 'jeans';
+  const blazerJeans = outers.some((o) => o.type === 'blazer') && bottom?.type === 'jeans';
   if (blazerJeans && ['smart_casual', 'date', 'office'].includes(occ.key)) {
     plus(6, 'A blazer with jeans is a smart-casual classic');
   } else {
@@ -210,7 +222,7 @@ export function scoreOutfit(items, ctx) {
   }
 
   // --- color ---
-  const garmentColors = [upper, lower, outer].filter(Boolean).map((i) => i.color);
+  const garmentColors = [upper, under, lower, outer, jacket].filter(Boolean).map((i) => i.color);
   const accentSet = new Set(garmentColors.filter((c) => isAccent(c) || c === 'multi'));
   if (shoes && isAccent(shoes.color)) accentSet.add(shoes.color);
   const accents = [...accentSet];
@@ -229,6 +241,7 @@ export function scoreOutfit(items, ctx) {
   const pairs = [];
   if (top && bottom) pairs.push([top, bottom]);
   if (outer && upper) pairs.push([outer, upper]);
+  if (outer && jacket) pairs.push([outer, jacket]);
   if (outer && lower && !one) pairs.push([outer, lower]);
   let classics = 0;
   for (const [a, b] of pairs) {
@@ -294,15 +307,19 @@ export function scoreOutfit(items, ctx) {
   // --- weather ---
   const band = weatherBand(ctx.tempF);
   if (band !== 'unknown') {
-    const warmth = (upper ? warmthOf(upper) : 0) + (under ? warmthOf(under) * 0.5 : 0) + (outer ? warmthOf(outer) : 0) + (bottom ? warmthOf(bottom) * 0.5 : 0);
+    const warmth = (upper ? warmthOf(upper) : 0) + (under ? warmthOf(under) * 0.5 : 0) + outers.reduce((a, o) => a + warmthOf(o), 0) + (bottom ? warmthOf(bottom) * 0.5 : 0);
     const need = WARMTH_NEED[band];
     if (warmth < need - 0.75) minus(6 * (need - warmth), `Might be too cold for ${ctx.tempF}°`);
     else if (warmth > need + 2.5) minus(4 * (warmth - need - 2.5), `Might be too warm for ${ctx.tempF}°`);
     else plus(4, `Dressed right for ${Math.round(ctx.tempF)}°`);
     if ((band === 'warm' || band === 'hot') && bottom && ['shorts'].includes(bottom.type) && occ.target < 2.5) plus(2, null);
+    if (jacket && band === 'cold') plus(3, 'Jacket under the coat for real warmth');
+    // Shirt + layer + jacket + coat is the most anyone wants to wear.
+    const layers = tops.length + outers.length;
+    if (layers >= 4) minus(6 * (layers - 3), 'A lot of layers');
     if (band === 'hot' && shoes && warmthOf(shoes) >= 2) minus(4, `Boots are heavy for ${Math.round(ctx.tempF)}°`);
   }
-  if (!ctx.rain && outer && outer.type === 'rain_jacket') minus(6, null);
+  if (!ctx.rain && outers.some((o) => o.type === 'rain_jacket')) minus(6, null);
   if (!occ.athletic && occ.key !== 'lounge' && !vibe?.allowAthletic) {
     const gym = clothes.filter((i) => typeOf(i).athletic && typeOf(i).cat !== 'shoes' && !(has(vibe?.like, i.type) || has(vibe?.also, i.type))).length;
     if (gym) minus(7 * gym, 'Gym pieces read sporty — fine for errands, not for going out');
@@ -311,8 +328,8 @@ export function scoreOutfit(items, ctx) {
     minus(5, 'Sweats or leggings look off with dressier shoes');
   }
   if (ctx.rain) {
-    if (outer && typeOf(outer).rain) plus(5, 'Rain-ready outer layer');
-    else if (outer) minus(2, null);
+    if (outers.some((o) => typeOf(o).rain)) plus(5, 'Rain-ready outer layer');
+    else minus(outer ? 6 : 3, 'No rain layer — a coat or rain jacket would help');
     if (shoes && typeOf(shoes).rain) plus(3, 'Boots handle the wet');
     if (shoes && ['sneakers', 'leather_sneakers'].includes(shoes.type) && ['white', 'cream'].includes(shoes.color)) {
       minus(3, 'White sneakers and rain don’t mix');
@@ -482,6 +499,48 @@ export function generateOutfits(items, ctx, count = 8) {
   }
   scored.sort((a, b) => b.rank - a.rank);
 
+  // Second pass on the best candidates: when it's cold or wet, try a coat over
+  // the jacket (or a jacket under the coat), and a sweater or quarter-zip over
+  // the shirt. Keep whichever version scores better.
+  const band = weatherBand(ctx.tempF);
+  if (!occ.athletic && (band === 'cold' || band === 'cool' || ctx.rain)) {
+    const fit = (a, b) => itemFit(b, ctx, occ) - itemFit(a, ctx, occ);
+    const coats = outerPool.filter((o) => typeOf(o).coat).slice(0, 4);
+    const jackets = outerPool.filter((o) => !typeOf(o).coat).slice(0, 4);
+    const mids = items
+      .filter((i) => typeOf(i).cat === 'top' && (typeOf(i).needsBase || ['sweater', 'turtleneck'].includes(i.type)) && itemAllowed(i, ctx))
+      .sort(fit)
+      .slice(0, 4);
+    const seen = new Set(scored.map((o) => o.signature));
+    const extra = [];
+    for (const o of scored.slice(0, 80)) {
+      const has = (pred) => o.items.some(pred);
+      const isOuter = (i) => typeOf(i).cat === 'outerwear';
+      const tries = [];
+      if (has((i) => isOuter(i) && typeOf(i).coat) && !has((i) => isOuter(i) && !typeOf(i).coat)) jackets.forEach((j) => tries.push(j));
+      if (has((i) => isOuter(i) && !typeOf(i).coat) && !has((i) => isOuter(i) && typeOf(i).coat)) coats.forEach((c) => tries.push(c));
+      const topsIn = o.items.filter((i) => typeOf(i).cat === 'top');
+      if (topsIn.length === 1 && BASE_SHIRTS.includes(topsIn[0].type)) {
+        for (const m of mids) {
+          // A crewneck or turtleneck goes over a collared shirt or a tee, not over a flannel.
+          if (!typeOf(m).needsBase && !['oxford', 'dress_shirt', 'polo', 'tshirt'].includes(topsIn[0].type)) continue;
+          tries.push(m);
+        }
+      }
+      for (const add of tries) {
+        if (locked && typeOf(locked).cat === typeOf(add).cat && add !== locked && typeOf(add).cat === 'top') continue;
+        const outfit = [...o.items, add];
+        const sig = outfitSignature(outfit);
+        if (seen.has(sig) || disliked.has(sig)) continue;
+        seen.add(sig);
+        const r = scoreOutfit(outfit, ctx);
+        if (r.raw > o.raw) extra.push({ items: outfit, signature: sig, ...r, rank: r.raw + (o.rank - o.raw) });
+      }
+    }
+    scored.push(...extra);
+    scored.sort((a, b) => b.rank - a.rank);
+  }
+
   // Pick a varied set: avoid near-duplicates and overusing one piece.
   const chosen = [];
   const uses = {};
@@ -503,7 +562,124 @@ export function generateOutfits(items, ctx, count = 8) {
       ids.forEach((id) => (uses[id] = (uses[id] || 0) + 1));
     }
   }
-  return chosen.sort((a, b) => b.rank - a.rank).map(({ rank, raw, ...o }) => o);
+  return chosen.sort((a, b) => b.rank - a.rank).map(({ rank, raw, ...o }) => accessorize(o, items, ctx));
+}
+
+// ---------- accessories & finishing touches ----------
+
+const leatherOf = (color) => (color === 'black' || color === 'charcoal' ? 'black' : ['brown', 'camel', 'khaki', 'rust', 'burgundy'].includes(color) ? 'brown' : null);
+
+/**
+ * Adds a belt, hat, scarf, gloves, sunglasses, watch or bag from the closet
+ * when the clothes, weather and occasion call for them, plus `tips`: what the
+ * closet is missing for this look, and how to wear it.
+ */
+export function accessorize(outfit, items, ctx) {
+  const occ = occasionFor(ctx);
+  const t = ctx.tempF;
+  const avoid = ctx.prefs?.avoidColors || [];
+  const pieces = outfit.items.filter((i) => typeOf(i).cat !== 'accessory');
+  const of = (cat) => pieces.filter((i) => typeOf(i).cat === cat);
+  const shoes = of('shoes')[0];
+  const bottom = of('bottom')[0];
+  const tops = of('top');
+  const outers = of('outerwear');
+  const coat = outers.find((o) => typeOf(o).coat);
+  const colorsIn = pieces.map((i) => i.color);
+  const owned = (types) => items.filter((i) => types.includes(i.type) && !avoid.includes(i.color));
+  // Prefers colors already in the look, then neutrals.
+  const pick = (list, bonus = () => 0) =>
+    [...list].sort((a, b) => score(b) + bonus(b) - (score(a) + bonus(a)))[0] || null;
+  const score = (i) => (colorsIn.includes(i.color) ? 2 : 0) + (isNeutral(i.color) ? 1 : 0) + (i.favorite ? 0.5 : 0);
+  const add = [];
+  const reasons = [...(outfit.reasons || [])];
+  const tips = [];
+  const put = (i) => i && !add.includes(i) && add.push(i);
+
+  if (!occ.athletic) {
+    // Belt: with any pants that have belt loops, matched to the shoes' leather.
+    if (bottom && BELTED.includes(bottom.type) && occ.key !== 'lounge') {
+      const fam = shoes ? leatherOf(shoes.color) : null;
+      const belt = pick(owned(['belt']), (b) => (fam && leatherOf(b.color) === fam ? 5 : fam && leatherOf(b.color) ? -4 : 0));
+      if (belt) {
+        put(belt);
+        if (fam && leatherOf(belt.color) === fam) reasons.push(`${fam === 'black' ? 'Black' : 'Brown'} belt matches the shoes`);
+      } else if (occ.target >= 2.5 || tops.some((x) => ['dress_shirt', 'oxford'].includes(x.type))) {
+        tips.push(`Add a ${fam || 'leather'} belt to your closet to finish this look`);
+      }
+    }
+
+    if (t != null) {
+      // Hat: warm hat when it's cold, a cap for hot casual days.
+      if (t < 42) {
+        const dressy = occ.target >= 2.5;
+        const hat = pick(owned(occ.target >= 3.5 ? ['brim_hat'] : dressy ? ['brim_hat', 'beanie'] : ['beanie', 'brim_hat', 'hat']), (h) => (h.type === (dressy ? 'brim_hat' : 'beanie') ? 3 : 0));
+        if (hat) put(hat);
+        else if (t < 35) tips.push(`A ${dressy ? 'wool hat' : 'beanie'} would help at ${Math.round(t)}°`);
+      } else if (t >= 78 && !ctx.rain && occ.target < 2.5) {
+        put(pick(owned(['hat'])));
+      }
+      // Scarf: cold days, or cool days in a coat when dressing up.
+      if (t < 45 || (t < 55 && coat && occ.target >= 2.5)) {
+        const scarf = pick(owned(['scarf']));
+        if (scarf) put(scarf);
+        else if (t < 38) tips.push('A scarf would make this warmer');
+      }
+      if (t < 38) {
+        const gloves = pick(owned(['gloves']));
+        if (gloves) put(gloves);
+        else if (t < 30) tips.push(`Gloves are worth it at ${Math.round(t)}°`);
+      }
+      if (t >= 72 && !ctx.rain && !['office', 'business'].includes(occ.key)) put(pick(owned(['sunglasses'])));
+    }
+    if (occ.target >= 2.5) {
+      const fam = shoes ? leatherOf(shoes.color) : null;
+      put(pick(owned(['watch']), (w) => (fam && leatherOf(w.color) === fam ? 3 : 0)));
+    }
+    if (['office', 'business'].includes(occ.key)) put(pick(owned(['bag'])));
+
+    // How to wear it.
+    if (['office', 'business', 'date'].includes(occ.key) && tops.some((x) => ['dress_shirt', 'oxford'].includes(x.type)) && bottom && ['trousers', 'chinos'].includes(bottom.type)) {
+      tips.push('Tuck the shirt in');
+    }
+    if (occ.key === 'business' && bottom) tips.push(`Wear dark socks that match the ${COLOR_BY_KEY[bottom.color]?.label.toLowerCase() || ''} trousers`.replace('  ', ' '));
+    if (tops.length > 1 && occ.target < 2.5 && tops.some((x) => x.type === 'quarter_zip' || x.type === 'cardigan')) {
+      tips.push('Let the shirt collar or hem show under the layer');
+    }
+  }
+
+  // An accessory the user locked always comes along.
+  const locked = ctx.lockId ? items.find((i) => i.id === ctx.lockId) : null;
+  if (locked && typeOf(locked).cat === 'accessory') put(locked);
+
+  return { ...outfit, items: [...pieces, ...add], reasons, tips };
+}
+
+// What a piece is doing in an outfit, for labels: Coat, Jacket, Layer, Shirt, Pants…
+export function roleOf(item, outfitItems) {
+  const t = typeOf(item);
+  if (t.cat === 'outerwear') {
+    const others = outfitItems.filter((i) => i !== item && typeOf(i).cat === 'outerwear');
+    return t.coat || !others.length ? (t.coat ? 'Coat' : 'Jacket') : 'Jacket';
+  }
+  if (t.cat === 'top') {
+    const tops = outfitItems.filter((i) => typeOf(i).cat === 'top');
+    if (tops.length > 1) return BASE_SHIRTS.includes(item.type) && tops.some((x) => x !== item && !BASE_SHIRTS.includes(x.type)) ? 'Shirt' : 'Layer';
+    return BASE_SHIRTS.includes(item.type) || t.athletic ? 'Shirt' : 'Top';
+  }
+  if (t.cat === 'bottom') return ['shorts', 'athletic_shorts'].includes(item.type) ? 'Shorts' : item.type === 'skirt' ? 'Skirt' : 'Pants';
+  if (t.cat === 'onepiece') return 'Outfit';
+  if (t.cat === 'shoes') return 'Shoes';
+  return { belt: 'Belt', hat: 'Hat', beanie: 'Hat', brim_hat: 'Hat', scarf: 'Scarf', gloves: 'Gloves', sunglasses: 'Shades', watch: 'Watch', bag: 'Bag' }[item.type] || 'Extra';
+}
+
+// Display order, outside in: coat, jacket, layer, shirt, belt, pants, shoes, extras.
+export function wearOrder(outfitItems) {
+  const rank = (i) => {
+    const r = roleOf(i, outfitItems);
+    return { Coat: 0, Jacket: 1, Top: 2, Layer: 2, Outfit: 3, Shirt: 3, Belt: 4, Pants: 5, Shorts: 5, Skirt: 5, Shoes: 6 }[r] ?? 7;
+  };
+  return [...outfitItems].sort((a, b) => rank(a) - rank(b));
 }
 
 // ---------- learning ----------

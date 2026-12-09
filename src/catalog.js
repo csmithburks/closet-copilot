@@ -1,6 +1,9 @@
 // Shirts that can be worn under a quarter-zip, cardigan, sweater vest, hoodie or sweatshirt.
 export const BASE_SHIRTS = ['tshirt', 'polo', 'henley', 'oxford', 'linen_shirt', 'knit_polo', 'flannel', 'dress_shirt', 'blouse'];
 
+// Pants that have belt loops.
+export const BELTED = ['jeans', 'chinos', 'trousers', 'linen_trousers', 'cargo', 'shorts'];
+
 // What kinds of clothes exist, with sensible defaults the style engine uses.
 
 // formality: 1 (gym/lounge) … 5 (black tie). warmth: 0 (hot-weather) … 3 (winter).
@@ -53,7 +56,7 @@ export const TYPES = {
   denim_jacket: { cat: 'outerwear', label: 'Denim jacket', formality: 2, warmth: 1 },
   bomber: { cat: 'outerwear', label: 'Bomber', formality: 2, warmth: 1 },
   varsity_jacket: { cat: 'outerwear', label: 'Varsity / letterman jacket', formality: 1, warmth: 1 },
-  pea_coat: { cat: 'outerwear', label: 'Pea coat', formality: 3, warmth: 3 },
+  pea_coat: { cat: 'outerwear', label: 'Pea coat', formality: 3, warmth: 3, coat: true },
   leather_jacket: { cat: 'outerwear', label: 'Leather jacket', formality: 2, warmth: 1 },
   overshirt: { cat: 'outerwear', label: 'Overshirt / shacket', formality: 2, warmth: 1 },
   chore_coat: { cat: 'outerwear', label: 'Chore / field jacket', formality: 2, warmth: 1 },
@@ -61,10 +64,10 @@ export const TYPES = {
   barn_jacket: { cat: 'outerwear', label: 'Barn / quilted jacket', formality: 3, warmth: 2 },
   blazer: { cat: 'outerwear', label: 'Blazer / sport coat', formality: 4, warmth: 1 },
   suit_jacket: { cat: 'outerwear', label: 'Suit jacket', formality: 5, warmth: 1 },
-  rain_jacket: { cat: 'outerwear', label: 'Rain jacket', formality: 1, warmth: 1, rain: true },
+  rain_jacket: { cat: 'outerwear', label: 'Rain jacket', formality: 1, warmth: 1, rain: true, coat: true },
   fleece: { cat: 'outerwear', label: 'Fleece', formality: 1, warmth: 2 },
-  overcoat: { cat: 'outerwear', label: 'Overcoat / trench', formality: 4, warmth: 3, rain: true },
-  parka: { cat: 'outerwear', label: 'Parka / puffer', formality: 1, warmth: 3 },
+  overcoat: { cat: 'outerwear', label: 'Overcoat / trench', formality: 4, warmth: 3, rain: true, coat: true },
+  parka: { cat: 'outerwear', label: 'Parka / puffer', formality: 1, warmth: 3, coat: true },
   // shoes
   sneakers: { cat: 'shoes', label: 'Sneakers', formality: 1, warmth: 1 },
   leather_sneakers: { cat: 'shoes', label: 'Leather sneakers', formality: 2, warmth: 1 },
@@ -77,10 +80,14 @@ export const TYPES = {
   heels: { cat: 'shoes', label: 'Heels', formality: 4, warmth: 1 },
   flats: { cat: 'shoes', label: 'Flats', formality: 3, warmth: 1 },
   sandals: { cat: 'shoes', label: 'Sandals / slides', formality: 1, warmth: 0 },
-  // accessories (kept in the closet; not used when building outfits yet)
+  // accessories: added to outfits when the weather and occasion call for them
   belt: { cat: 'accessory', label: 'Belt', formality: 3, warmth: 0 },
-  hat: { cat: 'accessory', label: 'Hat / cap', formality: 1, warmth: 1 },
+  hat: { cat: 'accessory', label: 'Cap / baseball hat', formality: 1, warmth: 1 },
+  beanie: { cat: 'accessory', label: 'Beanie / knit hat', formality: 1, warmth: 2 },
+  brim_hat: { cat: 'accessory', label: 'Fedora / brimmed hat', formality: 3, warmth: 1 },
   scarf: { cat: 'accessory', label: 'Scarf', formality: 3, warmth: 2 },
+  gloves: { cat: 'accessory', label: 'Gloves', formality: 2, warmth: 2 },
+  sunglasses: { cat: 'accessory', label: 'Sunglasses', formality: 2, warmth: 0 },
   bag: { cat: 'accessory', label: 'Bag', formality: 2, warmth: 0 },
   watch: { cat: 'accessory', label: 'Watch / jewelry', formality: 3, warmth: 0 },
 };
