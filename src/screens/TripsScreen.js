@@ -19,7 +19,7 @@ export const tripTitle = (trip) => trip.stops.map((s) => s.place.name).join(' �
 const tripSpan = (trip) => formatSpan(trip.stops[0].start, trip.stops[trip.stops.length - 1].end);
 const wxIcon = (w) => (w.snow ? '❄' : w.rain ? '☂' : w.rainChance >= 30 ? '☁' : '☀');
 
-export default function TripsScreen({ items, images, prefs, feedback, trips, onSaveTrip, onUpdateTrip, onDeleteTrip, onOpenItem, onSaveLook }) {
+export default function TripsScreen({ items, images, prefs, feedback, trips, aiKey, onSaveTrip, onUpdateTrip, onDeleteTrip, onOpenItem, onSaveLook }) {
   const [openId, setOpenId] = useState(null);
   const [editing, setEditing] = useState(null); // trip | 'new' | null
   const open = trips.find((t) => t.id === openId);
@@ -28,6 +28,7 @@ export default function TripsScreen({ items, images, prefs, feedback, trips, onS
     <TripEditor
       visible={!!editing}
       trip={editing === 'new' ? null : editing}
+      aiKey={aiKey}
       onClose={() => setEditing(null)}
       onSave={(t) => {
         const old = t.id && trips.find((x) => x.id === t.id);

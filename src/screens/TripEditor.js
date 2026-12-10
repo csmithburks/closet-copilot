@@ -5,7 +5,8 @@ import Chip from '../components/Chip';
 import DateField from '../components/DateField';
 import { addDays, daysBetween, isDate, today } from '../dates';
 import { notify } from '../dialogs';
-import { ACTIVITY_BY_KEY, BAGS, BASE_ACTIVITIES } from '../trip';
+import { ACTIVITY_BY_KEY, BAGS, BASE_ACTIVITIES, agendaFor, tripDates } from '../trip';
+import { describeBrief, readBrief, scheduleBrief } from '../tripBrief';
 import { placeLabel, searchPlaces } from '../tripWeather';
 import { colors, radius, serif, spacing } from '../theme';
 
@@ -26,8 +27,9 @@ const blank = () => {
 };
 
 // trip: existing trip to edit, or null to plan a new one.
-export default function TripEditor({ visible, trip, onSave, onClose }) {
+export default function TripEditor({ visible, trip, aiKey, onSave, onClose }) {
   const [draft, setDraft] = useState(blank());
+  const [reading, setReading] = useState(false);
 
   useEffect(() => {
     if (visible) setDraft(trip ? { ...trip, stops: trip.stops.map((s) => ({ ...s })) } : blank());
@@ -43,17 +45,42 @@ export default function TripEditor({ visible, trip, onSave, onClose }) {
       return { ...d, stops: [...d.stops, { id: uid(), place: null, start, end: addDays(start, 2) }] };
     });
 
-  const save = () => {
-    for (const s of draft.stops) {
+  const validDates = (d) => (d.stops.every((s) => isDate(s.start) && isDate(s.end) && s.end >= s.start) ? tripDates(d) : []);
+
+  // Reads the description and applies what it understood to the form.
+  const readIt = async (d = draft) => {
+    const text = (d.brief || '').trim();
+    if (!text) return { ...d, briefRead: '', briefActivities: [], briefExtras: [], briefSource: null };
+    setReading(true);
+    try {
+      const r = await readBrief({ apiKey: aiKey, text, dates: validDates(d) });
+      const next = { ...d, ...r.settings, briefRead: text, briefActivities: r.activities, briefExtras: r.extras, briefSource: r.source };
+      setDraft(next);
+      return next;
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const save = async () => {
+    let d = draft;
+    if ((d.brief || '').trim() !== (d.briefRead || '')) d = await readIt(d);
+    for (const s of d.stops) {
       if (!s.place) return notify('Where to?', 'Search for each destination and pick it from the list.');
       if (!isDate(s.start) || !isDate(s.end)) return notify('Check the dates', 'Each stop needs an arrival and a departure date.');
       if (s.end < s.start) return notify('Check the dates', `You leave ${s.place.name} before you arrive.`);
     }
-    const stops = [...draft.stops].sort((a, b) => (a.start < b.start ? -1 : 1));
+    const stops = [...d.stops].sort((a, b) => (a.start < b.start ? -1 : 1));
     if (daysBetween(stops[0].start, stops[stops.length - 1].end) + 1 > MAX_DAYS) {
       return notify('That’s a long trip', `The planner handles trips up to ${MAX_DAYS} days.`);
     }
-    onSave({ ...draft, stops });
+    // Put the described activities (golf on 2 days, a wedding Saturday…) onto days.
+    const out = { ...d, stops };
+    const dates = tripDates(out);
+    // Dates tied to weekdays move with the trip; re-read them for the saved dates.
+    const acts = (out.briefActivities || []).map((a) => ({ ...a, dates: (a.dates || []).filter((x) => dates.includes(x)), count: a.count || (a.dates?.length && !a.dates.some((x) => dates.includes(x)) ? a.dates.length : a.count) }));
+    out.briefPlan = acts.length ? scheduleBrief(acts, dates, (date, i) => agendaFor({ ...out, plan: {}, briefPlan: null }, date, i, dates.length)) : null;
+    onSave(out);
   };
 
   return (
@@ -99,7 +126,56 @@ export default function TripEditor({ visible, trip, onSave, onClose }) {
             <Text style={styles.link}>＋ Add another stop</Text>
           </Pressable>
 
-          <Text style={styles.label}>Most days are</Text>
+          <Text style={styles.label}>Describe the trip</Text>
+          <TextInput
+            value={draft.brief || ''}
+            onChangeText={(brief) => set({ brief })}
+            placeholder="e.g. Guys’ trip to Scottsdale — golf 1–2 days, nice dinners, pool time, a wedding Saturday"
+            placeholderTextColor={colors.muted}
+            multiline
+            style={styles.brief}
+          />
+          <View style={styles.briefRow}>
+            <Pressable
+              disabled={reading || !(draft.brief || '').trim()}
+              onPress={() => readIt()}
+              style={[styles.readBtn, (reading || !(draft.brief || '').trim()) && { opacity: 0.5 }]}
+            >
+              <Text style={styles.readText}>{reading ? 'Reading…' : 'Fill in from description'}</Text>
+            </Pressable>
+            {reading && <ActivityIndicator color={colors.accent} size="small" style={{ marginLeft: spacing.sm }} />}
+          </View>
+          {!!draft.briefRead && (
+            <View style={styles.understood}>
+              <Text style={styles.small}>Got it — added to your plan:</Text>
+              {describeBrief({ settings: {}, activities: draft.briefActivities, extras: [] }).map((line, i) => (
+                <View key={line} style={styles.gotRow}>
+                  <Text style={styles.gotText}>✓ {line}</Text>
+                  <Pressable hitSlop={8} onPress={() => set({ briefActivities: draft.briefActivities.filter((_, j) => j !== i) })}>
+                    <Text style={styles.gotX}>✕</Text>
+                  </Pressable>
+                </View>
+              ))}
+              {(draft.briefExtras || []).map((e, i) => (
+                <View key={e.label} style={styles.gotRow}>
+                  <Text style={styles.gotText}>＋ Pack: {e.label}</Text>
+                  <Pressable hitSlop={8} onPress={() => set({ briefExtras: draft.briefExtras.filter((_, j) => j !== i) })}>
+                    <Text style={styles.gotX}>✕</Text>
+                  </Pressable>
+                </View>
+              ))}
+              {!draft.briefActivities?.length && !draft.briefExtras?.length && (
+                <Text style={styles.hint}>No activities spotted. The settings below were updated where the description said something.</Text>
+              )}
+              <Text style={styles.hint}>
+                {draft.briefSource === 'ai'
+                  ? 'Read with AI. Check the settings below too.'
+                  : 'Read with built-in rules (golf, hiking, beach, weddings, dinners, workouts, work trips). Add a free Gemini key in Profile and it understands anything.'}
+              </Text>
+            </View>
+          )}
+
+          <Text style={[styles.label, { marginTop: spacing.lg }]}>Most days are</Text>
           <View style={styles.wrap}>
             {BASE_ACTIVITIES.map((k) => (
               <Chip key={k} small label={ACTIVITY_BY_KEY[k].label} on={draft.base === k} onPress={() => set({ base: k })} />
@@ -220,6 +296,22 @@ function Toggle({ label, sub, value, onChange }) {
 }
 
 const styles = StyleSheet.create({
+  brief: {
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    minHeight: 84,
+    color: colors.text,
+    fontSize: 15,
+    textAlignVertical: 'top',
+  },
+  briefRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm },
+  readBtn: { backgroundColor: colors.text, borderRadius: 999, paddingVertical: 9, paddingHorizontal: 16 },
+  readText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  understood: { backgroundColor: colors.cardAlt, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md },
+  gotRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 3 },
+  gotText: { color: colors.text, fontSize: 14, flex: 1 },
+  gotX: { color: colors.muted, fontSize: 14, paddingLeft: spacing.md },
   container: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   cancel: { color: colors.muted, fontSize: 16 },

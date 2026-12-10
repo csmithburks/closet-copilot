@@ -34,7 +34,7 @@ A snapshot of a shirt on a bed becomes a clean product shot: background removed,
 
 ## Trip planner (`src/trip.js`, `src/tripWeather.js`)
 
-Pick destinations and dates. The planner pulls each day's weather from Open-Meteo (the live forecast inside about two weeks, otherwise what those dates were typically like over the last five years), builds an outfit for everything on each day's agenda with the same style engine, and trades a little outfit score for a lighter bag by re-using shoes, jackets and trousers within sensible re-wear limits. The packing list adds essentials counted from the trip (socks per day, an umbrella if rain is forecast, a plug adapter abroad) and can be ticked off or shared.
+Pick destinations and dates. The planner pulls each day's weather from Open-Meteo (the live forecast inside about two weeks, otherwise what those dates were typically like over the last five years), builds an outfit for everything on each day's agenda with the same style engine, and trades a little outfit score for a lighter bag by re-using shoes, jackets and trousers within sensible re-wear limits. Describe the trip in a sentence ("golf 1–2 days, a wedding Saturday, nice dinners") and `src/tripBrief.js` fills in the settings, puts golf, hiking, beach and wedding looks on the right days, and adds the gear to pack — with built-in keyword rules, or with Gemini when a key is set. The packing list adds essentials counted from the trip (socks per day, an umbrella if rain is forecast, a plug adapter abroad) and can be ticked off or shared.
 
 ## Style vibes grounded in sources (`src/aesthetics.js`)
 

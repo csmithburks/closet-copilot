@@ -22,6 +22,10 @@ export const ACTIVITIES = [
   { key: 'date', label: 'Dinner out', time: 'evening' },
   { key: 'workout', label: 'Workout', time: 'indoor' },
   { key: 'lounge', label: 'Lounge', time: 'evening' },
+  { key: 'golf', label: 'Golf', time: 'day' },
+  { key: 'hike', label: 'Hiking', time: 'day' },
+  { key: 'beach', label: 'Beach / pool', time: 'day' },
+  { key: 'wedding', label: 'Wedding', time: 'evening' },
 ];
 export const ACTIVITY_BY_KEY = Object.fromEntries(ACTIVITIES.map((a) => [a.key, a]));
 export const BASE_ACTIVITIES = ['casual', 'smart_casual', 'office', 'business'];
@@ -40,7 +44,7 @@ export const tripDates = (trip) => {
 
 // The agenda for a day: what the user set, otherwise the trip's defaults.
 export function agendaFor(trip, date, index, total) {
-  const set = trip.plan?.[date];
+  const set = trip.plan?.[date] || trip.briefPlan?.[date];
   if (set) return set;
   const out = [trip.base || 'casual'];
   if (trip.dinners && index < total - 1) out.push('date');
@@ -180,11 +184,13 @@ export function planTrip({ items, days, prefs, feedback, bag = 'carryon', avoid 
     return days;
   };
   const HARD = 1000; // breaking a house rule is only ever a last resort
-  const value = (outfit, worn, day) => {
+  const value = (outfit, worn, day, occasion) => {
     let v = outfit.score;
+    // Gear made for the activity (golf shoes for golf) is worth its space.
+    const gear = OCCASION_BY_KEY[occasion]?.prefer || {};
     for (const it of outfit.items) {
       const on = worn[it.id];
-      if (!on) v -= lambda * bulk(it);
+      if (!on) v -= lambda * bulk(it) * (gear[it.type] ? 0 : 1);
       const sameDay = !!on?.has(day);
       const count = (on?.size || 0) + (sameDay ? 0 : 1);
       if (isCore(it)) {
@@ -203,7 +209,7 @@ export function planTrip({ items, days, prefs, feedback, bag = 'carryon', avoid 
     let best = 0;
     let bestV = -Infinity;
     s.options.forEach((o, i) => {
-      const v = value(o, worn, s.dayIndex);
+      const v = value(o, worn, s.dayIndex, s.activity.key);
       if (v > bestV) {
         bestV = v;
         best = i;
@@ -301,10 +307,28 @@ export function essentials({ days, plan, trip, items }) {
   if (dressy && !packedTypes.has('belt')) add('belt', 'Belt', 1, 'for trousers or jeans — none in your closet');
   if (formal) add('tie', 'Tie / dress accessories', 1, 'business formal days');
   if (workouts) add('gym', 'Earbuds & water bottle', 1, `${workouts} workout${workouts === 1 ? '' : 's'}`);
-  if (trip.beach) {
+  const beachDays = count('beach');
+  if (trip.beach || beachDays) {
     add('swim', 'Swimsuit', n >= 5 ? 2 : 1, 'beach / pool');
-    add('sandals', 'Flip-flops', 1, 'beach / pool');
+    if (!packedTypes.has('sandals')) add('sandals', 'Flip-flops', 1, 'beach / pool');
   }
+  const golf = count('golf');
+  if (golf) {
+    const g = `${golf} round${golf === 1 ? '' : 's'} of golf`;
+    add('golf_clubs', 'Golf clubs — or book rentals', 1, g);
+    add('golf_kit', 'Golf glove, balls, tees & ball marker', 1, g);
+    if (!packedTypes.has('golf_shoes')) add('golf_shoes', 'Golf shoes', 1, 'none in your closet — sneakers work at most courses');
+  }
+  const hikes = count('hike');
+  if (hikes) {
+    add('daypack', 'Daypack & refillable water bottle', 1, `${hikes} hike${hikes === 1 ? '' : 's'}`);
+    if (!packedTypes.has('work_boots')) add('hike_shoes', 'Hiking boots or trail shoes', 1, 'none in your closet');
+  }
+  if (count('wedding')) {
+    add('gift', 'Wedding gift or card', 1, 'wedding');
+    if (!formal) add('tie', 'Tie, pocket square & dress socks', 1, 'wedding');
+  }
+  for (const x of trip.briefExtras || []) add(`brief:${x.label}`, x.label, 1, x.why || 'from your trip description');
   if (anyRain) add('umbrella', 'Compact umbrella', 1, 'rain in the forecast');
   if (anySnow || (coldest != null && coldest <= 36)) {
     const kit = [
@@ -314,7 +338,7 @@ export function essentials({ days, plan, trip, items }) {
     ].filter(Boolean);
     if (kit.length) add('cold', kit.join(', ').replace(/^./, (c) => c.toUpperCase()), 1, anySnow ? 'snow expected' : `lows near ${coldest}°`);
   }
-  if (trip.beach || (hottest != null && hottest >= 75)) add('sun', 'Sunglasses & sunscreen', 1, trip.beach ? 'beach / pool' : `highs near ${hottest}°`);
+  if (trip.beach || beachDays || golf || hikes || (hottest != null && hottest >= 75)) add('sun', packedTypes.has('sunglasses') ? 'Sunscreen' : 'Sunglasses & sunscreen', 1, trip.beach || beachDays ? 'beach / pool' : golf || hikes ? 'hours outside' : `highs near ${hottest}°`);
   add('toiletries', 'Toiletry kit', 1, bagNote(trip.bag));
   add('meds', 'Medications', 1);
   add('chargers', 'Phone charger & cables', 1);

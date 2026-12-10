@@ -72,6 +72,7 @@ export const TYPES = {
   sneakers: { cat: 'shoes', label: 'Sneakers', formality: 1, warmth: 1 },
   leather_sneakers: { cat: 'shoes', label: 'Leather sneakers', formality: 2, warmth: 1 },
   running: { cat: 'shoes', label: 'Running / training shoes', formality: 1, warmth: 1, athletic: true },
+  golf_shoes: { cat: 'shoes', label: 'Golf shoes', formality: 2, warmth: 1 },
   boots: { cat: 'shoes', label: 'Chelsea / chukka boots', formality: 3, warmth: 2, rain: true },
   work_boots: { cat: 'shoes', label: 'Work / hiking boots', formality: 2, warmth: 2, rain: true },
   loafers: { cat: 'shoes', label: 'Loafers', formality: 3, warmth: 1 },
@@ -205,6 +206,20 @@ export const OCCASIONS = [
   { key: 'business', label: 'Business formal', target: 4.4, min: 3, max: 5 },
   { key: 'date', label: 'Date night', target: 2.9, min: 2, max: 5 },
   { key: 'workout', label: 'Workout', target: 1, min: 1, max: 1, athletic: true },
+  // Activity occasions: `only` limits a category to what works for the activity.
+  {
+    key: 'golf', label: 'Golf', target: 2, min: 1, max: 3, sporty: true, prefer: { golf_shoes: 'Golf shoes for grip on the course', polo: 'Collared polo — what most courses expect' },
+    only: { top: ['polo', 'knit_polo', 'athletic_top', 'quarter_zip', 'sweater_vest', 'sweater'], bottom: ['chinos', 'shorts', 'trousers', 'skirt'], shoes: ['golf_shoes', 'leather_sneakers', 'sneakers', 'running'], onepiece: [] },
+  },
+  {
+    key: 'hike', label: 'Hiking', target: 1.2, min: 1, max: 2, sporty: true, prefer: { work_boots: 'Boots made for the trail' },
+    only: { bottom: ['cargo', 'shorts', 'athletic_shorts', 'joggers', 'leggings', 'chinos'], shoes: ['work_boots', 'running', 'sneakers'], onepiece: [] },
+  },
+  {
+    key: 'beach', label: 'Beach / pool', target: 1.2, min: 1, max: 2, sporty: true, prefer: { sandals: 'Sandals for sand and pool decks' },
+    only: { bottom: ['shorts', 'athletic_shorts', 'skirt'], shoes: ['sandals', 'boat_shoes', 'sneakers', 'leather_sneakers'] },
+  },
+  { key: 'wedding', label: 'Wedding guest', target: 4.3, min: 3, max: 5 },
   { key: 'lounge', label: 'Lounge', target: 1, min: 1, max: 2 },
 ];
 

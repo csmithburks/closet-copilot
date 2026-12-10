@@ -422,6 +422,7 @@ export default function App() {
         feedback={feedback}
         trips={trips}
         onSaveTrip={saveTrip}
+        aiKey={aiKey}
         onUpdateTrip={updateTrip}
         onDeleteTrip={deleteTrip}
         onOpenItem={openItem}

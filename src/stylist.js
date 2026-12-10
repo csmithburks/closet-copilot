@@ -131,7 +131,8 @@ export function itemAllowed(item, ctx) {
     if (t.cat === 'outerwear') return f <= 2;
     return !!t.athletic;
   }
-  if (t.athletic && !['casual', 'lounge'].includes(occ.key) && !(vibe?.allowAthletic && occ.target < 3)) return false;
+  if (occ.only?.[t.cat] && !occ.only[t.cat].includes(item.type)) return false;
+  if (t.athletic && !['casual', 'lounge'].includes(occ.key) && !occ.sporty && !(vibe?.allowAthletic && occ.target < 3)) return false;
   if (f < occ.min - 0.5 || f > occ.max + 0.5) return false;
 
   const band = weatherBand(ctx.tempF);
@@ -320,7 +321,7 @@ export function scoreOutfit(items, ctx) {
     if (band === 'hot' && shoes && warmthOf(shoes) >= 2) minus(4, `Boots are heavy for ${Math.round(ctx.tempF)}°`);
   }
   if (!ctx.rain && outers.some((o) => o.type === 'rain_jacket')) minus(6, null);
-  if (!occ.athletic && occ.key !== 'lounge' && !vibe?.allowAthletic) {
+  if (!occ.athletic && !occ.sporty && occ.key !== 'lounge' && !vibe?.allowAthletic) {
     const gym = clothes.filter((i) => typeOf(i).athletic && typeOf(i).cat !== 'shoes' && !(has(vibe?.like, i.type) || has(vibe?.also, i.type))).length;
     if (gym) minus(7 * gym, 'Gym pieces read sporty — fine for errands, not for going out');
   }
@@ -334,6 +335,11 @@ export function scoreOutfit(items, ctx) {
     if (shoes && ['sneakers', 'leather_sneakers'].includes(shoes.type) && ['white', 'cream'].includes(shoes.color)) {
       minus(3, 'White sneakers and rain don’t mix');
     }
+  }
+
+  // --- the right gear for the activity ---
+  for (const [type, why] of Object.entries(occ.prefer || {})) {
+    if (items.some((i) => i.type === type)) plus(6, why);
   }
 
   // --- variety & favorites ---
@@ -550,7 +556,8 @@ export function generateOutfits(items, ctx, count = 8) {
       if (chosen.length >= count) break;
       if (chosen.includes(o)) continue;
       const ids = o.items.map((i) => i.id);
-      const maxUse = pass === 1 ? 2 : 4;
+      // Bigger sets (the trip planner asks for 48) let each piece appear more often.
+      const maxUse = pass === 1 ? Math.max(2, Math.ceil(count / 6)) : Math.max(4, Math.ceil(count / 3));
       if (ids.some((id) => id !== ctx.lockId && (uses[id] || 0) >= maxUse)) continue;
       const c = core(o);
       const tooSimilar = chosen.some((p) => {
@@ -616,8 +623,10 @@ export function accessorize(outfit, items, ctx) {
         const hat = pick(owned(occ.target >= 3.5 ? ['brim_hat'] : dressy ? ['brim_hat', 'beanie'] : ['beanie', 'brim_hat', 'hat']), (h) => (h.type === (dressy ? 'brim_hat' : 'beanie') ? 3 : 0));
         if (hat) put(hat);
         else if (t < 35) tips.push(`A ${dressy ? 'wool hat' : 'beanie'} would help at ${Math.round(t)}°`);
-      } else if (t >= 78 && !ctx.rain && occ.target < 2.5) {
-        put(pick(owned(['hat'])));
+      } else if ((t >= 78 && !ctx.rain && occ.target < 2.5) || (occ.sporty && !ctx.rain)) {
+        const cap = pick(owned(['hat']));
+        if (cap) put(cap);
+        else if (occ.key === 'golf') tips.push('A cap helps with sun and glare on the course');
       }
       // Scarf: cold days, or cool days in a coat when dressing up.
       if (t < 45 || (t < 55 && coat && occ.target >= 2.5)) {
@@ -630,7 +639,7 @@ export function accessorize(outfit, items, ctx) {
         if (gloves) put(gloves);
         else if (t < 30) tips.push(`Gloves are worth it at ${Math.round(t)}°`);
       }
-      if (t >= 72 && !ctx.rain && !['office', 'business'].includes(occ.key)) put(pick(owned(['sunglasses'])));
+      if ((t >= 72 || occ.sporty) && !ctx.rain && !['office', 'business', 'wedding'].includes(occ.key)) put(pick(owned(['sunglasses'])));
     }
     if (occ.target >= 2.5) {
       const fam = shoes ? leatherOf(shoes.color) : null;
@@ -639,6 +648,12 @@ export function accessorize(outfit, items, ctx) {
     if (['office', 'business'].includes(occ.key)) put(pick(owned(['bag'])));
 
     // How to wear it.
+    if (occ.key === 'golf') {
+      if (!shoes || shoes.type !== 'golf_shoes') tips.push('Golf shoes grip better — sneakers work at most courses');
+      if (tops.some((x) => BASE_SHIRTS.includes(x.type))) tips.push('Most courses want a collared shirt, tucked in');
+    }
+    if (occ.key === 'hike' && (!shoes || shoes.type !== 'work_boots')) tips.push('Hiking boots or trail shoes are best on rough trails');
+    if (occ.key === 'wedding') tips.push('Check the invite for a dress code');
     if (['office', 'business', 'date'].includes(occ.key) && tops.some((x) => ['dress_shirt', 'oxford'].includes(x.type)) && bottom && ['trousers', 'chinos'].includes(bottom.type)) {
       tips.push('Tuck the shirt in');
     }

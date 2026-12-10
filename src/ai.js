@@ -139,3 +139,25 @@ export async function autoTag({ apiKey, front, back }) {
   if (quotaHit) throw new Error('You’ve used today’s free AI allowance. It resets overnight — fill this one in by hand for now.');
   throw lastError || new Error('AI auto-fill isn’t available right now.');
 }
+
+/** Asks Gemini a text question and returns its JSON answer as an object. */
+export async function askJson({ apiKey, prompt }) {
+  if (!apiKey) throw new Error('No Gemini API key.');
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { response_mime_type: 'application/json', temperature: 0.2 },
+  };
+  let lastError = null;
+  for (const model of AI_MODELS) {
+    try {
+      const text = await callModel(model, apiKey.trim(), body);
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('The AI didn’t return JSON.');
+      return JSON.parse(match[0]);
+    } catch (e) {
+      if (!e.retryNext) throw e;
+      lastError = e;
+    }
+  }
+  throw lastError || new Error('AI isn’t available right now.');
+}
