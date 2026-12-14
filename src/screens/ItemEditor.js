@@ -7,6 +7,7 @@ import { CATEGORIES, COLORS, COLOR_BY_KEY, DETAILS, FITS, FORMALITY_LABELS, MATE
 import { confirm, notify } from '../dialogs';
 import { AESTHETICS } from '../aesthetics';
 import { autoTag } from '../ai';
+import { needsUnder, typeOf } from '../stylist';
 import { pickPhoto } from '../photo';
 import { canCleanPhotos, cleanPhoto } from '../cleanup';
 import { colors, radius, serif, spacing } from '../theme';
@@ -351,6 +352,16 @@ export default function ItemEditor({ visible, item, imageUri, backUri, origUri, 
               <Chip key={w} label={w} on={draft.warmth === i} onPress={() => set({ warmth: i })} small />
             ))}
           </View>
+
+          {draft.type && TYPES[draft.type]?.cat === 'top' && (
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1, paddingRight: spacing.md }}>
+                <Text style={styles.label}>Needs a T-shirt underneath</Text>
+                <Text style={styles.optional}>{draft.type === 'sweater_vest' ? 'Always paired with a collared shirt.' : 'Always paired with a plain white, black or grey tee.'}</Text>
+              </View>
+              <Switch value={needsUnder(draft)} onValueChange={(v) => set({ undershirt: v })} />
+            </View>
+          )}
 
           <View style={styles.switchRow}>
             <Text style={styles.label}>Visible logo or graphic</Text>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Chip from '../components/Chip';
 import ItemThumb from '../components/ItemThumb';
 import OutfitCard, { CardAction } from '../components/OutfitCard';
@@ -167,9 +168,9 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cache = useMemo(() => new Map(), [items, prefs, feedback, skip.join()]);
   const plan = useMemo(
-    () => planTrip({ items, days, prefs, feedback, bag: trip.bag, avoid: trip.avoid || {}, keep: trip.picks || {}, skip, laundry, cache }),
+    () => planTrip({ items, days, prefs, feedback, bag: trip.bag, avoid: trip.avoid || {}, keep: trip.picks || {}, skip, laundry, cache, bring: trip.bring || [], leave: trip.leave || [] }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, days, prefs, feedback, trip.bag, trip.avoid, trip.picks, skip.join(), laundry, cache]
+    [items, days, prefs, feedback, trip.bag, trip.avoid, trip.picks, skip.join(), laundry, cache, trip.bring, trip.leave]
   );
   // "Compare bag sizes": plans the trip for each size, only when asked.
   const [compare, setCompare] = useState(null);
@@ -179,7 +180,7 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
     setTimeout(() => {
       setCompare(
         BAGS.map((b) => {
-          const p = b.key === trip.bag ? plan : planTrip({ items, days, prefs, feedback, bag: b.key, skip, laundry, cache });
+          const p = b.key === trip.bag ? plan : planTrip({ items, days, prefs, feedback, bag: b.key, skip, laundry, cache, bring, leave });
           return {
             bag: b,
             pieces: p.pack.length,
@@ -216,13 +217,30 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
       return { ...tr, plan: { ...(tr.plan || {}), [day.date]: next } };
     });
 
-  const swap = (look) =>
-    onUpdate((tr) => {
-      const seen = tr.avoid?.[look.slot] || [];
-      // Out of alternatives: start the cycle again.
-      const next = look.options <= 1 ? [look.outfit.signature] : [...seen, look.outfit.signature];
-      return { ...tr, avoid: { ...(tr.avoid || {}), [look.slot]: next } };
-    });
+  // Step through a look's alternatives in either direction; wraps around at the ends.
+  const swap = (look, dir = 1) => {
+    const n = look.alternatives?.length || 0;
+    if (n < 2) return notify('No other options', 'Nothing else in your closet fits this look without breaking a re-wear rule.');
+    const alt = look.alternatives[(look.altIndex + dir + n) % n];
+    onUpdate((tr) => ({
+      ...tr,
+      avoid: {},
+      picks: { ...(tr.picks || {}), [look.slot]: { ids: alt.items.map((i) => i.id).sort(), ctx: look.ctx } },
+    }));
+  };
+
+  // Pieces you've said must come or stay home. Changing them re-plans the outfits.
+  const bring = trip.bring || [];
+  const leave = trip.leave || [];
+  const setPiece = (id, mode) =>
+    onUpdate((tr) => ({
+      ...tr,
+      bring: mode === 'bring' ? [...new Set([...(tr.bring || []), id])] : (tr.bring || []).filter((x) => x !== id),
+      leave: mode === 'leave' ? [...new Set([...(tr.leave || []), id])] : (tr.leave || []).filter((x) => x !== id),
+      picks: {},
+      avoid: {},
+    }));
+  const [choosing, setChoosing] = useState(false);
 
   const share = async () => {
     const message = packingText({ title: `${tripTitle(trip)} · ${tripSpan(trip)}`, plan, extras, essentialsList: needs });
@@ -337,7 +355,11 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
                   onPressItem={onOpenItem}
                   actions={
                     <>
-                      <CardAction label="⟳ Swap" onPress={() => swap(look)} />
+                      <CardAction label="‹" onPress={() => swap(look, -1)} />
+                      <CardAction
+                        label={`Swap ›${look.alternatives?.length > 1 ? `  ${look.altIndex + 1}/${look.alternatives.length}` : ''}`}
+                        onPress={() => swap(look, 1)}
+                      />
                       <CardAction label="♡ Save look" onPress={() => onSaveLook(look.outfit.items, look.activity.key) && notify('Saved', 'This look is in your Looks tab.')} />
                     </>
                   }
@@ -399,6 +421,26 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
               ✈ Wear {transit.map((i) => i.name).join(' and ')} on travel days — {transit.length > 1 ? 'they’re' : 'it’s'} the bulkiest to pack.
             </Text>
           )}
+          <View style={styles.piecesBar}>
+            <Text style={styles.muted}>
+              {bring.length || leave.length
+                ? `${bring.length} must-bring · ${leave.length} staying home`
+                : 'Tell the planner what must come or stay home.'}
+            </Text>
+            <Pressable onPress={() => setChoosing(true)} hitSlop={6}>
+              <Text style={styles.link}>Choose pieces</Text>
+            </Pressable>
+          </View>
+          <PiecesPicker
+            visible={choosing}
+            items={items}
+            images={images}
+            bring={bring}
+            leave={leave}
+            packedIds={new Set(plan.pack.map((p) => p.item.id))}
+            onSet={setPiece}
+            onClose={() => setChoosing(false)}
+          />
           {!plan.pack.length && <Text style={styles.muted}>Add clothes to your closet (or plans to your days) to get a packing list.</Text>}
           {CATEGORIES.map((c) => {
             const rows = plan.pack.filter((p) => typeOf(p.item).cat === c.key);
@@ -418,9 +460,13 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
                           {p.item.name}
                         </Text>
                         <Text style={styles.rowSub}>
-                          {p.wears} day{p.wears === 1 ? '' : 's'}
+                          {bring.includes(p.item.id) ? '★ Must bring · ' : ''}
+                          {p.wears ? `${p.wears} day${p.wears === 1 ? '' : 's'}` : 'not in any outfit'}
                         </Text>
                       </View>
+                      <Pressable hitSlop={8} onPress={() => setPiece(p.item.id, 'leave')} style={styles.leaveBtn}>
+                        <Text style={styles.leaveText}>Leave home</Text>
+                      </Pressable>
                     </Pressable>
                   ))}
                 </View>
@@ -487,7 +533,80 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
   );
 }
 
+const MODES = [
+  { key: 'auto', label: 'Auto' },
+  { key: 'bring', label: 'Bring' },
+  { key: 'leave', label: 'Leave home' },
+];
+
+// Every closet piece with Auto / Bring / Leave home.
+function PiecesPicker({ visible, items, images, bring, leave, packedIds, onSet, onClose }) {
+  const [q, setQ] = useState('');
+  const list = items;
+  const match = (i) => !q.trim() || `${i.name} ${typeOf(i).label}`.toLowerCase().includes(q.trim().toLowerCase());
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'bottom']}>
+        <View style={styles.pickHead}>
+          <Text style={styles.pickTitle}>Choose pieces</Text>
+          <Pressable onPress={onClose} hitSlop={8}>
+            <Text style={styles.pickDone}>Done</Text>
+          </Pressable>
+        </View>
+        <TextInput value={q} onChangeText={setQ} placeholder="Search your closet" placeholderTextColor={colors.muted} style={styles.pickSearch} />
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: 0 }}>
+          <Text style={styles.hint}>Bring: always packed and worn where it fits. Leave home: never planned. Auto: the planner decides (● = packed now).</Text>
+          {CATEGORIES.map((c) => {
+            const rows = list.filter((i) => typeOf(i).cat === c.key && match(i));
+            if (!rows.length) return null;
+            return (
+              <View key={c.key}>
+                <Text style={styles.group}>{c.label}</Text>
+                <View style={styles.listCard}>
+                  {rows.map((i, n) => {
+                    const mode = bring.includes(i.id) ? 'bring' : leave.includes(i.id) ? 'leave' : 'auto';
+                    return (
+                      <View key={i.id} style={[styles.pickRow, n < rows.length - 1 && styles.rowBorder]}>
+                        <ItemThumb item={i} uri={images[i.id]} size={36} showLabel={false} />
+                        <Text style={styles.pickName} numberOfLines={1}>
+                          {packedIds.has(i.id) ? '● ' : ''}
+                          {i.name}
+                        </Text>
+                        <View style={styles.seg}>
+                          {MODES.map((m) => (
+                            <Pressable key={m.key} onPress={() => onSet(i.id, m.key)} style={[styles.segBtn, mode === m.key && styles.segOn]}>
+                              <Text style={[styles.segText, mode === m.key && styles.segTextOn]}>{m.label}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
+  piecesBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
+  leaveBtn: { paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.cardAlt, marginLeft: spacing.sm },
+  leaveText: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  pickHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.lg },
+  pickTitle: { ...serif, color: colors.text, fontSize: 20 },
+  pickDone: { color: colors.accent, fontSize: 16, fontWeight: '800' },
+  pickSearch: { backgroundColor: colors.card, borderRadius: radius.md, marginHorizontal: spacing.lg, marginBottom: spacing.sm, height: 42, paddingHorizontal: spacing.md, color: colors.text, fontSize: 15 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
+  pickName: { flex: 1, color: colors.text, fontSize: 14, marginLeft: spacing.sm },
+  seg: { flexDirection: 'row', backgroundColor: colors.cardAlt, borderRadius: 999, padding: 2 },
+  segBtn: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 999 },
+  segOn: { backgroundColor: colors.text },
+  segText: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  segTextOn: { color: '#fff' },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: spacing.sm },
   bagBox: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.md },
   bagHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

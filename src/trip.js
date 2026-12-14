@@ -10,7 +10,7 @@
  */
 import { OCCASION_BY_KEY, TYPES } from './catalog';
 import { dateRange } from './dates';
-import { accessorize, clashes, generateOutfits, itemAllowed, outfitSignature, scoreOutfit, typeOf, warmthOf } from './stylist';
+import { accessorize, clashes, fitsUnder, generateOutfits, needsUnder, itemAllowed, outfitSignature, scoreOutfit, typeOf, warmthOf } from './stylist';
 
 // What can go on a day's agenda. `time` picks which part of the day's
 // temperature range the outfit is dressed for.
@@ -174,15 +174,18 @@ export function picksOf(plan) {
 // cache: pass the same Map to plan the same closet several times (e.g. for each
 // bag size) without rebuilding outfit candidates; it's tied to items, prefs,
 // feedback and skip, so make a new one when those change.
-export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoid = {}, keep = {}, skip = DEFAULT_SKIP, laundry = DEFAULT_LAUNDRY, cache = new Map() }) {
+// bring: ids of pieces that must come; leave: ids that stay home.
+export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoid = {}, keep = {}, skip = DEFAULT_SKIP, laundry = DEFAULT_LAUNDRY, cache = new Map(), bring = [], leave = [] }) {
   const liters = bagLiters(bag);
+  const bringSet = new Set(bring.filter((id) => !leave.includes(id)));
   const lambda0 = liters <= 30 ? 1.4 : liters <= 40 ? 1 : liters <= 60 ? 0.75 : 0.45;
   const skipSet = new Set(skip || []);
-  const pool = items.filter((i) => !skipSet.has(i.type));
-  const args = { days, prefs, feedback, bag, avoid, keep, laundry, cache };
+  const leaveSet = new Set(leave);
+  const pool = items.filter((i) => !leaveSet.has(i.id) && (!skipSet.has(i.type) || bringSet.has(i.id)));
+  const args = { days, prefs, feedback, bag, avoid, keep, laundry, cache, bring: bringSet };
 
   // 1. A first plan from the whole closet shows which shoes and jackets earn their place.
-  const first = planOnce({ ...args, items: pool, lambda: lambda0, tag: 'all' });
+  const first = planOnce({ ...args, items: pool, lambda: lambda0, tag: `all|${[...leaveSet].sort()}|${[...bringSet].sort()}` });
   // 2. Build a capsule: keep the most-worn shoes and outer layers up to the bag's
   //    limit, then plan again from just those, so every outfit mixes and matches
   //    the same few pairs instead of bringing a pair per look.
@@ -192,9 +195,10 @@ export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoi
     ...used('shoes', (i) => !GEAR_TYPES.has(i.type)).slice(0, shoeLimit(liters)),
     ...used('shoes', (i) => GEAR_TYPES.has(i.type)),
     ...used('outerwear').slice(0, liters <= 40 ? 2 : 3),
+    ...pool.filter((i) => bringSet.has(i.id)).map((i) => i.id),
   ]);
   const capsule = pool.filter((i) => !['shoes', 'outerwear'].includes(typeOf(i).cat) || keepIds.has(i.id));
-  const tag = [...keepIds].sort().join(',');
+  const tag = `${[...keepIds].sort().join(',')}|${[...leaveSet].sort()}`;
 
   // 3. Start with the space a bag this size suggests; tighten until it fits.
   let plan = null;
@@ -202,13 +206,20 @@ export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoi
     plan = planOnce({ ...args, items: capsule, lambda, tag });
     if (plan.liters <= liters) break;
   }
+  // Must-bring pieces no outfit used still go in the bag.
+  for (const i of pool) {
+    if (bringSet.has(i.id) && !plan.pack.some((p) => p.item.id === i.id)) {
+      plan.pack.push({ item: i, wears: 0 });
+      plan.liters += litersOf(i);
+    }
+  }
   if (plan.liters > liters) {
     plan.gaps.push(`About ${Math.round(plan.liters)} L to pack — more than the ${liters} L bag. Re-wear more, wear bulky pieces on the plane, or pick a bigger bag.`);
   }
   return plan;
 }
 
-function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lambda, cache, tag }) {
+function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lambda, cache, tag, bring = new Set() }) {
   const liters = bagLiters(bag);
   // Trips are in the future: what was worn this week shouldn't count against a piece.
   const closet = items.map((i) => ({ ...i, lastWorn: null }));
@@ -271,7 +282,8 @@ function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lam
       const cat = typeOf(it).cat;
       // Activity shoes stay on the course or trail.
       if (GEAR_TYPES.has(it.type) && !gear[it.type]) v -= 25;
-      if (!on) {
+      if (!on && bring.has(it.id)) v += 6; // you asked to bring it: use it
+      if (!on && !bring.has(it.id)) {
         // A wedding is worth the space for dressing properly.
         v -= lambda * bulk(it) * (gear[it.type] ? 0 : occasion === 'wedding' ? 0.3 : 1);
         // A few pairs of shoes and jackets that go with everything, not one per look.
@@ -318,7 +330,10 @@ function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lam
       const t = typeOf(piece);
       for (const alt of closet) {
         const at = typeOf(alt);
-        if (alt.id === piece.id || at.cat !== t.cat || !!at.needsBase !== !!t.needsBase || !itemAllowed(alt, ctx)) continue;
+        if (alt.id === piece.id || at.cat !== t.cat || needsUnder(alt) !== needsUnder(piece)) continue;
+        // An undershirt is swapped for another plain tee; anything else must suit the occasion.
+        const over = o.items.find((i) => i !== piece && needsUnder(i));
+        if (over && !needsUnder(piece) ? !fitsUnder(over, alt) : !itemAllowed(alt, ctx)) continue;
         const ad = worn[alt.id];
         if (ad && (ad.has(s.dayIndex - 1) || ad.has(s.dayIndex + 1))) continue;
         const outfit = o.items.map((i) => (i === piece ? alt : i));
@@ -408,18 +423,43 @@ function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lam
   if (tooOften.length) gaps.push(`Not enough to go around: ${names(tooOften)} would be worn on more than ${MAX_DAYS} days between washes. Add similar pieces to your closet, or wash more often.`);
   if (backToBack.length) gaps.push(`Not enough to go around: ${names(backToBack)} would be worn two days in a row.`);
 
+  // Alternatives for browsing back and forth: every option that keeps the
+  // re-wear rules with the rest of the plan as it is, best first. The current
+  // outfit is always in the list.
+  const alternativesOf = (s) => {
+    if (s.pick < 0) return { list: [], index: -1 };
+    const worn = daysWithout(s);
+    const cur = s.options[s.pick];
+    const curV = value(cur, worn, s.dayIndex, s.activity.key);
+    // Nothing that breaks more rules than the current pick (when the closet
+    // can't keep every rule, options as good as the current one still show).
+    const floor = Math.min(-HARD / 2, curV - HARD / 2);
+    const ranked = s.options
+      .map((o) => ({ o, v: value(o, worn, s.dayIndex, s.activity.key) }))
+      .filter(({ o, v }) => o === cur || v > floor)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 30)
+      .map(({ o }) => o);
+    if (!ranked.includes(cur)) ranked.unshift(cur);
+    return { list: ranked, index: ranked.indexOf(cur) };
+  };
   const out = days.map((day) => ({
     ...day,
     looks: slots
       .filter((s) => s.date === day.date)
-      .map((s) => ({
-        slot: s.slot,
-        activity: s.activity,
-        tempF: s.tempF,
-        ctx: s.ctx,
-        outfit: s.pick >= 0 ? s.options[s.pick] : null,
-        options: s.options.length,
-      })),
+      .map((s) => {
+        const alt = alternativesOf(s);
+        return {
+          slot: s.slot,
+          activity: s.activity,
+          tempF: s.tempF,
+          ctx: s.ctx,
+          outfit: s.pick >= 0 ? s.options[s.pick] : null,
+          options: s.options.length,
+          alternatives: alt.list,
+          altIndex: alt.index,
+        };
+      }),
   }));
   // Space: everything packed plus essentials, minus the bulkiest coat and shoes worn on travel days.
   const transit = wearInTransit({ pack });

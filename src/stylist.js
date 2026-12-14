@@ -161,12 +161,32 @@ function itemFit(item, ctx, occ) {
 // ---------- scoring ----------
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+// Does this top need a T-shirt underneath? The piece's own setting wins;
+// otherwise sweaters, quarter-zips, cardigans, sweater vests, hoodies and
+// sweatshirts do, and turtlenecks don't.
+export const needsUnder = (item) =>
+  typeOf(item).cat === 'top' && (item.undershirt ?? !!(typeOf(item).needsBase || item.type === 'sweater'));
+// The only thing that goes underneath: a plain white, black or grey T-shirt.
+export const UNDERSHIRT_COLORS = ['white', 'black', 'grey', 'light_grey', 'charcoal'];
+export const isUndershirt = (item) =>
+  item.type === 'tshirt' && !item.graphic && (item.pattern || 'solid') === 'solid' && UNDERSHIRT_COLORS.includes(item.color);
+// What can go under a given top. A sweater vest shows what's under it, so it
+// takes a collared shirt rather than a T-shirt.
+const COLLARED = ['oxford', 'dress_shirt', 'polo', 'knit_polo', 'linen_shirt'];
+export const fitsUnder = (top, shirt) =>
+  top.type === 'sweater_vest' ? COLLARED.includes(shirt.type) : isUndershirt(shirt);
+
 // Pairings that never go together, e.g. a vest (gilet or sweater vest) with a T-shirt.
 const NEVER = [
   [['vest', 'sweater_vest'], ['tshirt']],
   [['vest'], ['sweater_vest']], // two vests at once
 ];
-export const clashes = (items) => NEVER.some(([a, b]) => items.some((i) => a.includes(i.type)) && items.some((i) => b.includes(i.type)));
+export const clashes = (items) => {
+  // A T-shirt hidden under a sweater or quarter-zip doesn't count.
+  const covered = items.some((i) => needsUnder(i) && i.type !== 'sweater_vest');
+  const shown = covered ? items.filter((i) => !isUndershirt(i)) : items;
+  return NEVER.some(([a, b]) => shown.some((i) => a.includes(i.type)) && shown.some((i) => b.includes(i.type)));
+};
 
 // Accessories don't make an outfit different: the same clothes with another belt are the same look.
 export const outfitSignature = (items) =>
@@ -184,8 +204,10 @@ export function scoreOutfit(items, ctx) {
   const by = (cat) => items.find((i) => typeOf(i).cat === cat);
   // With a layered top (quarter-zip over a tee) the outer one is "the top".
   const tops = items.filter((i) => typeOf(i).cat === 'top');
-  const top = tops.find((i) => typeOf(i).needsBase) || tops[0];
+  const top = tops.find(needsUnder) || tops[0];
   const under = tops.find((i) => i !== top);
+  // The plain tee under a sweater barely shows: it doesn't count toward formality, color or pattern.
+  const hidden = under && needsUnder(top) && isUndershirt(under) ? under : null;
   const bottom = by('bottom');
   const one = by('onepiece');
   // Up to two outer layers: a jacket and a coat over it. The coat is what shows.
@@ -210,7 +232,7 @@ export function scoreOutfit(items, ctx) {
   };
 
   // --- formality ---
-  const clothes = items.filter(Boolean);
+  const clothes = items.filter((i) => i && i !== hidden);
   const fs = clothes.map(formalityOf);
   const avg = fs.reduce((a, b) => a + b, 0) / fs.length;
   const diff = Math.abs(avg - occ.target);
@@ -230,7 +252,7 @@ export function scoreOutfit(items, ctx) {
   }
 
   // --- color ---
-  const garmentColors = [upper, under, lower, outer, jacket].filter(Boolean).map((i) => i.color);
+  const garmentColors = [upper, hidden ? null : under, lower, outer, jacket].filter(Boolean).map((i) => i.color);
   const accentSet = new Set(garmentColors.filter((c) => isAccent(c) || c === 'multi'));
   if (shoes && isAccent(shoes.color)) accentSet.add(shoes.color);
   const accents = [...accentSet];
@@ -480,15 +502,14 @@ export function generateOutfits(items, ctx, count = 8) {
   else if (need === 'required') outers = outerPool.length ? outerPool : [null];
   else outers = [null, ...outerPool];
 
-  // A quarter-zip, cardigan, sweater vest, hoodie or sweatshirt is never worn on its own: it
-  // always gets a shirt underneath.
-  const shirtsUnder = items
-    .filter((i) => BASE_SHIRTS.includes(i.type) && itemAllowed(i, ctx))
-    .sort((a, b) => itemFit(b, ctx, occ) - itemFit(a, ctx, occ))
-    .slice(0, 4);
+  // A sweater, quarter-zip, cardigan, hoodie or sweatshirt is never worn on its
+  // own: it always gets a plain white, black or grey tee underneath (a sweater
+  // vest gets a collared shirt).
+  const avoid = ctx.prefs?.avoidColors || [];
+  const shirtsUnder = items.filter((i) => (isUndershirt(i) || COLLARED.includes(i.type)) && !avoid.includes(i.color));
   const bases = [];
   for (const t of tops) {
-    const unders = typeOf(t).needsBase ? shirtsUnder : [null];
+    const unders = needsUnder(t) ? shirtsUnder.filter((u) => u !== t && fitsUnder(t, u)).slice(0, 4) : [null];
     for (const u of unders) for (const b of bottoms) bases.push([t, u, b].filter(Boolean));
   }
   for (const o of ones) bases.push([o]);
@@ -521,7 +542,7 @@ export function generateOutfits(items, ctx, count = 8) {
     const coats = outerPool.filter((o) => typeOf(o).coat).slice(0, 4);
     const jackets = outerPool.filter((o) => !typeOf(o).coat).slice(0, 4);
     const mids = items
-      .filter((i) => typeOf(i).cat === 'top' && (typeOf(i).needsBase || ['sweater', 'turtleneck'].includes(i.type)) && itemAllowed(i, ctx))
+      .filter((i) => needsUnder(i) && itemAllowed(i, ctx))
       .sort(fit)
       .slice(0, 4);
     const seen = new Set(scored.map((o) => o.signature));
@@ -533,13 +554,8 @@ export function generateOutfits(items, ctx, count = 8) {
       if (has((i) => isOuter(i) && typeOf(i).coat) && !has((i) => isOuter(i) && !typeOf(i).coat)) jackets.forEach((j) => tries.push(j));
       if (has((i) => isOuter(i) && !typeOf(i).coat) && !has((i) => isOuter(i) && typeOf(i).coat)) coats.forEach((c) => tries.push(c));
       const topsIn = o.items.filter((i) => typeOf(i).cat === 'top');
-      if (topsIn.length === 1 && BASE_SHIRTS.includes(topsIn[0].type)) {
-        for (const m of mids) {
-          // A crewneck or turtleneck goes over a collared shirt or a tee, not over a flannel.
-          if (!typeOf(m).needsBase && !['oxford', 'dress_shirt', 'polo', 'tshirt'].includes(topsIn[0].type)) continue;
-          tries.push(m);
-        }
-      }
+      // A plain tee can take a sweater or quarter-zip over it.
+      if (topsIn.length === 1) mids.filter((m) => fitsUnder(m, topsIn[0])).forEach((m) => tries.push(m));
       for (const add of tries) {
         if (locked && typeOf(locked).cat === typeOf(add).cat && add !== locked && typeOf(add).cat === 'top') continue;
         const outfit = [...o.items, add];
@@ -686,7 +702,7 @@ export function roleOf(item, outfitItems) {
   }
   if (t.cat === 'top') {
     const tops = outfitItems.filter((i) => typeOf(i).cat === 'top');
-    if (tops.length > 1) return BASE_SHIRTS.includes(item.type) && tops.some((x) => x !== item && !BASE_SHIRTS.includes(x.type)) ? 'Shirt' : 'Layer';
+    if (tops.length > 1) return needsUnder(item) ? 'Top' : 'Undershirt';
     return BASE_SHIRTS.includes(item.type) || t.athletic ? 'Shirt' : 'Top';
   }
   if (t.cat === 'bottom') return ['shorts', 'athletic_shorts'].includes(item.type) ? 'Shorts' : item.type === 'skirt' ? 'Skirt' : 'Pants';
@@ -699,7 +715,7 @@ export function roleOf(item, outfitItems) {
 export function wearOrder(outfitItems) {
   const rank = (i) => {
     const r = roleOf(i, outfitItems);
-    return { Coat: 0, Jacket: 1, Top: 2, Layer: 2, Outfit: 3, Shirt: 3, Belt: 4, Pants: 5, Shorts: 5, Skirt: 5, Shoes: 6 }[r] ?? 7;
+    return { Coat: 0, Jacket: 1, Top: 2, Layer: 2, Outfit: 3, Shirt: 3, Undershirt: 3, Belt: 4, Pants: 5, Shorts: 5, Skirt: 5, Shoes: 6 }[r] ?? 7;
   };
   return [...outfitItems].sort((a, b) => rank(a) - rank(b));
 }
