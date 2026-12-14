@@ -8,7 +8,7 @@ import { CATEGORIES } from '../catalog';
 import { formatDay, formatSpan, today } from '../dates';
 import { confirm, notify } from '../dialogs';
 import { typeOf } from '../stylist';
-import { ACTIVITIES, BAGS, essentials, packingText, picksOf, planTrip, tripDays, wearInTransit } from '../trip';
+import { ACTIVITIES, BAGS, BAG_BY_KEY, DEFAULT_LAUNDRY, DEFAULT_SKIP, bagLiters, essentials, packingText, picksOf, planTrip, tripDays, wearInTransit } from '../trip';
 import { tripWeather } from '../tripWeather';
 import { colors, radius, serif, spacing } from '../theme';
 
@@ -28,12 +28,13 @@ export default function TripsScreen({ items, images, prefs, feedback, trips, aiK
     <TripEditor
       visible={!!editing}
       trip={editing === 'new' ? null : editing}
+      items={items}
       aiKey={aiKey}
       onClose={() => setEditing(null)}
       onSave={(t) => {
         const old = t.id && trips.find((x) => x.id === t.id);
         // A different bag size means re-planning from scratch.
-        if (old && old.bag !== t.bag) t = { ...t, picks: {}, avoid: {} };
+        if (old && (old.bag !== t.bag || old.laundry !== t.laundry || JSON.stringify(old.skip) !== JSON.stringify(t.skip))) t = { ...t, picks: {}, avoid: {} };
         const saved = t.id ? t : { ...t, id: uid(), createdAt: Date.now(), plan: {}, avoid: {}, packed: {}, extras: [], weather: {}, picks: {} };
         onSaveTrip(saved);
         setEditing(null);
@@ -158,12 +159,39 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
   const days = useMemo(
     () => tripDays(trip),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [trip.stops, trip.plan, trip.weather, trip.base, trip.dinners, trip.workouts]
+    [trip.stops, trip.plan, trip.briefPlan, trip.weather, trip.base, trip.dinners, trip.workouts]
   );
+  const skip = trip.skip ?? DEFAULT_SKIP;
+  const laundry = trip.laundry ?? DEFAULT_LAUNDRY;
+  // Outfit candidates depend only on the closet and settings, so one cache serves every bag size.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cache = useMemo(() => new Map(), [items, prefs, feedback, skip.join()]);
   const plan = useMemo(
-    () => planTrip({ items, days, prefs, feedback, bag: trip.bag, avoid: trip.avoid || {}, keep: trip.picks || {} }),
-    [items, days, prefs, feedback, trip.bag, trip.avoid, trip.picks]
+    () => planTrip({ items, days, prefs, feedback, bag: trip.bag, avoid: trip.avoid || {}, keep: trip.picks || {}, skip, laundry, cache }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, days, prefs, feedback, trip.bag, trip.avoid, trip.picks, skip.join(), laundry, cache]
   );
+  // "Compare bag sizes": plans the trip for each size, only when asked.
+  const [compare, setCompare] = useState(null);
+  useEffect(() => setCompare(null), [days, skip.join(), laundry, items]);
+  const runCompare = () => {
+    setCompare('busy');
+    setTimeout(() => {
+      setCompare(
+        BAGS.map((b) => {
+          const p = b.key === trip.bag ? plan : planTrip({ items, days, prefs, feedback, bag: b.key, skip, laundry, cache });
+          return {
+            bag: b,
+            pieces: p.pack.length,
+            shoes: p.pack.filter((x) => typeOf(x.item).cat === 'shoes').length,
+            liters: Math.round(p.liters),
+            fits: p.liters <= b.liters && !p.gaps.some((g) => g.startsWith('Not enough')),
+          };
+        })
+      );
+    }, 30);
+  };
+  const setBag = (bag) => onUpdate((tr) => ({ ...tr, bag, picks: {}, avoid: {} }));
   // Remember the outfits it settled on, so the plan (and the packing list)
   // stays put while you pack instead of reshuffling as your closet changes.
   useEffect(() => {
@@ -326,6 +354,46 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
 
       {tab === 'pack' && (
         <View>
+          <View style={styles.bagBox}>
+            <View style={styles.bagHead}>
+              <Text style={styles.bagTitle}>{BAG_BY_KEY[trip.bag]?.label || 'Bag'}</Text>
+              <Text style={[styles.bagLiters, plan.liters > bagLiters(trip.bag) && { color: colors.danger }]}>
+                about {Math.round(plan.liters)} of {bagLiters(trip.bag)} L
+              </Text>
+            </View>
+            <View style={styles.meter}>
+              <View
+                style={[
+                  styles.meterFill,
+                  { width: `${Math.min(100, (plan.liters / bagLiters(trip.bag)) * 100)}%` },
+                  plan.liters > bagLiters(trip.bag) && { backgroundColor: colors.danger },
+                ]}
+              />
+            </View>
+            <Text style={styles.muted}>
+              {plan.pack.length} pieces · {plan.pack.filter((p) => typeOf(p.item).cat === 'shoes').length} pairs of shoes · {plan.outfits} outfits
+              {laundry ? ` · laundry every ${laundry} days` : ''}
+            </Text>
+            {compare === null && (
+              <Pressable onPress={runCompare} hitSlop={6}>
+                <Text style={styles.link}>Compare bag sizes</Text>
+              </Pressable>
+            )}
+            {compare === 'busy' && <ActivityIndicator color={colors.accent} size="small" style={{ alignSelf: 'flex-start', marginTop: spacing.sm }} />}
+            {Array.isArray(compare) &&
+              compare.map((r) => (
+                <Pressable key={r.bag.key} onPress={() => setBag(r.bag.key)} style={styles.cmpRow}>
+                  <Text style={[styles.cmpName, r.bag.key === trip.bag && { fontWeight: '800' }]}>
+                    {r.bag.key === trip.bag ? '● ' : ''}
+                    {r.bag.label}
+                  </Text>
+                  <Text style={styles.cmpStat}>
+                    {r.pieces} pcs · {r.shoes} shoes · {r.liters} L {r.fits ? '✓' : '✕'}
+                  </Text>
+                </Pressable>
+              ))}
+            {Array.isArray(compare) && <Text style={styles.hint}>✓ fits with every rule kept. Tap a size to switch.</Text>}
+          </View>
           {transit.length > 0 && (
             <Text style={styles.tip}>
               ✈ Wear {transit.map((i) => i.name).join(' and ')} on travel days — {transit.length > 1 ? 'they’re' : 'it’s'} the bulkiest to pack.
@@ -420,6 +488,16 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
 }
 
 const styles = StyleSheet.create({
+  hint: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: spacing.sm },
+  bagBox: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.md },
+  bagHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  bagTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  bagLiters: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  meter: { height: 8, borderRadius: 4, backgroundColor: colors.cardAlt, marginVertical: spacing.sm, overflow: 'hidden' },
+  meterFill: { height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  cmpRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  cmpName: { color: colors.text, fontSize: 14 },
+  cmpStat: { color: colors.muted, fontSize: 13 },
   scroll: { padding: spacing.lg, paddingBottom: 120 },
   title: { ...serif, color: colors.text, fontSize: 32 },
   sub: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: spacing.md },

@@ -5,7 +5,8 @@ import Chip from '../components/Chip';
 import DateField from '../components/DateField';
 import { addDays, daysBetween, isDate, today } from '../dates';
 import { notify } from '../dialogs';
-import { ACTIVITY_BY_KEY, BAGS, BASE_ACTIVITIES, agendaFor, tripDates } from '../trip';
+import { ACTIVITY_BY_KEY, BAGS, BASE_ACTIVITIES, DEFAULT_BAG, DEFAULT_LAUNDRY, DEFAULT_SKIP, agendaFor, tripDates } from '../trip';
+import { TYPES } from '../catalog';
 import { describeBrief, readBrief, scheduleBrief } from '../tripBrief';
 import { placeLabel, searchPlaces } from '../tripWeather';
 import { colors, radius, serif, spacing } from '../theme';
@@ -22,12 +23,22 @@ const blank = () => {
     workouts: false,
     beach: false,
     international: false,
-    bag: 'carryon',
+    bag: DEFAULT_BAG,
+    laundry: DEFAULT_LAUNDRY,
+    skip: DEFAULT_SKIP,
   };
 };
 
+const LAUNDRY = [
+  { v: 0, label: 'No laundry' },
+  { v: 5, label: 'Every 5 days' },
+  { v: 7, label: 'Every 7 days' },
+  { v: 10, label: 'Every 10 days' },
+  { v: 14, label: 'Every 14 days' },
+];
+
 // trip: existing trip to edit, or null to plan a new one.
-export default function TripEditor({ visible, trip, aiKey, onSave, onClose }) {
+export default function TripEditor({ visible, trip, items = [], aiKey, onSave, onClose }) {
   const [draft, setDraft] = useState(blank());
   const [reading, setReading] = useState(false);
 
@@ -198,6 +209,28 @@ export default function TripEditor({ visible, trip, aiKey, onSave, onClose }) {
               </View>
             </Pressable>
           ))}
+          <Text style={styles.hint}>The planner keeps everything under the bag’s size, with your bulkiest coat and shoes worn on the plane. You can compare sizes on the packing list.</Text>
+
+          <Text style={[styles.label, { marginTop: spacing.lg }]}>Laundry</Text>
+          <View style={styles.wrap}>
+            {LAUNDRY.map((l) => (
+              <Chip key={l.v} small label={l.label} on={(draft.laundry ?? DEFAULT_LAUNDRY) === l.v} onPress={() => set({ laundry: l.v })} />
+            ))}
+          </View>
+          <Text style={styles.hint}>Tops and bottoms are worn on at most 2 days between washes, never two days running.</Text>
+
+          <Text style={[styles.label, { marginTop: spacing.lg }]}>Leave out</Text>
+          <View style={styles.wrap}>
+            {[...new Set([...DEFAULT_SKIP, ...items.map((i) => i.type)])]
+              .filter((t) => TYPES[t] && TYPES[t].cat !== 'accessory')
+              .sort((a, b) => TYPES[a].label.localeCompare(TYPES[b].label))
+              .map((t) => {
+                const skip = draft.skip ?? DEFAULT_SKIP;
+                const on = skip.includes(t);
+                return <Chip key={t} small label={`${on ? '✕ ' : ''}${TYPES[t].label}`} on={on} onPress={() => set({ skip: on ? skip.filter((x) => x !== t) : [...skip, t] })} />;
+              })}
+          </View>
+          <Text style={styles.hint}>Kinds of clothes that never go on this trip.</Text>
         </ScrollView>
       </SafeAreaView>
     </Modal>
