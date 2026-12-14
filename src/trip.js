@@ -10,7 +10,7 @@
  */
 import { OCCASION_BY_KEY, TYPES } from './catalog';
 import { dateRange } from './dates';
-import { accessorize, generateOutfits, itemAllowed, outfitSignature, scoreOutfit, typeOf, warmthOf } from './stylist';
+import { accessorize, clashes, generateOutfits, itemAllowed, outfitSignature, scoreOutfit, typeOf, warmthOf } from './stylist';
 
 // What can go on a day's agenda. `time` picks which part of the day's
 // temperature range the outfit is dressed for.
@@ -42,8 +42,8 @@ export const BAG_BY_KEY = Object.fromEntries(BAGS.map((b) => [b.key, b]));
 export const DEFAULT_BAG = 'duffel55';
 export const bagLiters = (bag) => BAG_BY_KEY[bag]?.liters ?? 55;
 
-// Types left out of trips unless the trip says otherwise.
-export const DEFAULT_SKIP = ['tshirt', 'vest'];
+// Kinds of clothes left out of trips by default (each trip can add its own).
+export const DEFAULT_SKIP = [];
 export const DEFAULT_LAUNDRY = 10; // days between washes; 0 = no laundry
 
 // ---------- the trip's days ----------
@@ -323,7 +323,7 @@ function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lam
         if (ad && (ad.has(s.dayIndex - 1) || ad.has(s.dayIndex + 1))) continue;
         const outfit = o.items.map((i) => (i === piece ? alt : i));
         const signature = outfitSignature(outfit);
-        if (seen.has(signature)) continue;
+        if (seen.has(signature) || clashes(outfit)) continue;
         seen.add(signature);
         const { raw, ...scored } = scoreOutfit(outfit, ctx);
         added.push(accessorize({ items: outfit.filter((i) => typeOf(i).cat !== 'accessory'), signature, ...scored }, closet, ctx));

@@ -161,6 +161,13 @@ function itemFit(item, ctx, occ) {
 // ---------- scoring ----------
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+// Pairings that never go together, e.g. a vest (gilet or sweater vest) with a T-shirt.
+const NEVER = [
+  [['vest', 'sweater_vest'], ['tshirt']],
+  [['vest'], ['sweater_vest']], // two vests at once
+];
+export const clashes = (items) => NEVER.some(([a, b]) => items.some((i) => a.includes(i.type)) && items.some((i) => b.includes(i.type)));
+
 // Accessories don't make an outfit different: the same clothes with another belt are the same look.
 export const outfitSignature = (items) =>
   items
@@ -494,7 +501,7 @@ export function generateOutfits(items, ctx, count = 8) {
       for (const o of outers) {
         const outfit = [...base, o, s].filter(Boolean);
         const sig = outfitSignature(outfit);
-        if (disliked.has(sig)) continue;
+        if (disliked.has(sig) || clashes(outfit)) continue;
         const r = scoreOutfit(outfit, ctx);
         if (need === 'required' && !o && outerPool.length === 0 && weatherBand(ctx.tempF) !== 'unknown') {
           r.cautions.unshift('Add outerwear to your closet for cold or rainy days');
@@ -537,7 +544,7 @@ export function generateOutfits(items, ctx, count = 8) {
         if (locked && typeOf(locked).cat === typeOf(add).cat && add !== locked && typeOf(add).cat === 'top') continue;
         const outfit = [...o.items, add];
         const sig = outfitSignature(outfit);
-        if (seen.has(sig) || disliked.has(sig)) continue;
+        if (seen.has(sig) || disliked.has(sig) || clashes(outfit)) continue;
         seen.add(sig);
         const r = scoreOutfit(outfit, ctx);
         if (r.raw > o.raw) extra.push({ items: outfit, signature: sig, ...r, rank: r.raw + (o.rank - o.raw) });
