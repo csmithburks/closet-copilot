@@ -352,7 +352,7 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
                   images={images}
                   title={look.activity.label}
                   subtitle={look.activity.time === 'indoor' ? 'Indoors' : look.tempF != null ? `Dressed for about ${look.tempF}°${d.weather?.rain ? ' and wet weather' : ''}` : null}
-                  onPressItem={onOpenItem}
+                  onPressItem={(it) => onOpenItem(items.find((x) => x.id === (it.baseId || it.id)) || it)}
                   actions={
                     <>
                       <CardAction label="‹" onPress={() => swap(look, -1)} />
@@ -360,7 +360,7 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
                         label={`Swap ›${look.alternatives?.length > 1 ? `  ${look.altIndex + 1}/${look.alternatives.length}` : ''}`}
                         onPress={() => swap(look, 1)}
                       />
-                      <CardAction label="♡ Save look" onPress={() => onSaveLook(look.outfit.items, look.activity.key) && notify('Saved', 'This look is in your Looks tab.')} />
+                      <CardAction label="♡ Save look" onPress={() => onSaveLook(look.outfit.items.map((it) => items.find((x) => x.id === (it.baseId || it.id)) || it), look.activity.key) && notify('Saved', 'This look is in your Looks tab.')} />
                     </>
                   }
                 />
@@ -458,6 +458,7 @@ function TripDetail({ trip, items, images, prefs, feedback, onBack, onEdit, onUp
                       <View style={{ flex: 1, marginLeft: spacing.md }}>
                         <Text style={[styles.rowTitle, packed[`i:${p.item.id}`] && styles.struck]} numberOfLines={1}>
                           {p.item.name}
+                          {p.count > 1 ? ` × ${p.count}` : ''}
                         </Text>
                         <Text style={styles.rowSub}>
                           {bring.includes(p.item.id) ? '★ Must bring · ' : ''}

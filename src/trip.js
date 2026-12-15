@@ -181,7 +181,15 @@ export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoi
   const lambda0 = liters <= 30 ? 1.4 : liters <= 40 ? 1 : liters <= 60 ? 0.75 : 0.45;
   const skipSet = new Set(skip || []);
   const leaveSet = new Set(leave);
-  const pool = items.filter((i) => !leaveSet.has(i.id) && (!skipSet.has(i.type) || bringSet.has(i.id)));
+  // Identical pieces (quantity > 1) plan as separate copies, so each one has its
+  // own re-wear count; the packing list merges them back ("White tee × 3").
+  const pool = items
+    .filter((i) => !leaveSet.has(i.id) && (!skipSet.has(i.type) || bringSet.has(i.id)) && !TYPES[i.type]?.socks)
+    .flatMap((i) => {
+      const q = Math.min(10, Math.max(1, Math.round(i.quantity || 1)));
+      return q === 1 || !isCore(i) ? [i] : Array.from({ length: q }, (_, k) => (k ? { ...i, id: `${i.id}~${k + 1}`, baseId: i.id } : i));
+    });
+  for (const i of pool) if (i.baseId && bringSet.has(i.baseId)) bringSet.add(i.id);
   const args = { days, prefs, feedback, bag, avoid, keep, laundry, cache, bring: bringSet };
 
   // 1. A first plan from the whole closet shows which shoes and jackets earn their place.
@@ -213,6 +221,17 @@ export function planTrip({ items, days, prefs, feedback, bag = DEFAULT_BAG, avoi
       plan.liters += litersOf(i);
     }
   }
+  // Merge copies of identical pieces back into one row each.
+  const merged = new Map();
+  for (const p of plan.pack) {
+    const id = p.item.baseId || p.item.id;
+    const base = items.find((i) => i.id === id) || p.item;
+    const row = merged.get(id) || { item: base, wears: 0, count: 0 };
+    row.wears += p.wears;
+    row.count += 1;
+    merged.set(id, row);
+  }
+  plan.pack = [...merged.values()];
   if (plan.liters > liters) {
     plan.gaps.push(`About ${Math.round(plan.liters)} L to pack — more than the ${liters} L bag. Re-wear more, wear bulky pieces on the plane, or pick a bigger bag.`);
   }
@@ -469,6 +488,45 @@ function planOnce({ items, days, prefs, feedback, bag, avoid, keep, laundry, lam
   return { days: out, pack, gaps, outfits: outfitCount, liters: total, lambda };
 }
 
+// ---------- socks ----------
+
+/**
+ * Socks for the trip from the socks in the closet: dress socks for days in
+ * business, business casual, dinners or weddings, athletic socks for workouts,
+ * everyday socks for the rest. Each closet sock item has a quantity (pairs).
+ * Returns packing-list rows; any shortfall becomes a plain "Socks" row.
+ */
+export function socksFor({ items, days, dressDays, workouts, trip = {} }) {
+  const leave = new Set(trip.leave || []);
+  const owned = (kind) => items.filter((i) => TYPES[i.type]?.socks === kind && !leave.has(i.id));
+  const need = { dress: Math.min(dressDays, days), athletic: workouts, everyday: Math.max(0, days - dressDays) };
+  const rows = [];
+  const take = (kind, n, fallbacks) => {
+    for (const k of [kind, ...fallbacks]) {
+      for (const s of owned(k)) {
+        if (n <= 0) return 0;
+        const have = Math.max(1, s.quantity || 1) - (rows.find((r) => r.key === `sock:${s.id}`)?.qty || 0);
+        const q = Math.min(have, n);
+        if (q <= 0) continue;
+        const row = rows.find((r) => r.key === `sock:${s.id}`);
+        if (row) row.qty += q;
+        else rows.push({ key: `sock:${s.id}`, label: s.name, qty: q, why: '', itemId: s.id });
+        n -= q;
+      }
+    }
+    return n;
+  };
+  let short = 0;
+  short += take('dress', need.dress, ['everyday']);
+  short += take('athletic', need.athletic, ['everyday']);
+  short += take('everyday', need.everyday, ['athletic', 'dress']);
+  const total = days + workouts;
+  const why = `1 pair a day${workouts ? ` + 1 per workout` : ''} = ${total}`;
+  if (rows.length) rows[0].why = why;
+  if (short > 0) rows.push({ key: 'socks', label: rows.length ? 'More socks' : 'Socks', qty: short, why: rows.length ? 'more than your closet has' : why });
+  return rows;
+}
+
 // ---------- everything else that goes in the bag ----------
 
 /**
@@ -495,12 +553,17 @@ export function essentials({ days, plan, trip, items }) {
   const laundry = trip.laundry ?? DEFAULT_LAUNDRY;
   const sets = laundry && n > laundry ? laundry : n;
   const washNote = sets < n ? ` (wash every ${laundry} days)` : '';
-  add('underwear', 'Underwear', sets + 1 + Math.min(workouts, sets), `${sets} day${sets === 1 ? '' : 's'} + a spare${workouts ? ' + workouts' : ''}${washNote}`);
-  add('socks', 'Socks', sets + 1 + Math.min(workouts, sets), formal ? 'include dress socks' : washNote.trim());
+  // Until the first wash: one pair a day, plus one more for each workout.
+  const window = days.slice(0, sets);
+  const has = (d, keys) => keys.some((k) => d.agenda.includes(k));
+  const dressDays = window.filter((d) => has(d, ['business', 'office', 'wedding'])).length;
+  const gymSocks = window.filter((d) => d.agenda.includes('workout')).length;
+  add('underwear', 'Underwear', sets + gymSocks, `1 a day${gymSocks ? ' + 1 per workout' : ''}${washNote}`);
+  for (const s of socksFor({ items, days: sets, dressDays, workouts: gymSocks, trip })) out.push(s);
   if (nights) add('sleepwear', 'Sleepwear', nights >= 6 ? 2 : 1);
   const packedTypes = new Set(packed.map((i) => i.type));
   if (dressy && !packedTypes.has('belt')) add('belt', 'Belt', 1, 'for trousers or jeans — none in your closet');
-  if (formal) add('tie', 'Tie / dress accessories', 1, 'business formal days');
+  if ((formal || count('wedding')) && !packedTypes.has('tie') && !items.some((i) => i.type === 'tie' && !(trip.leave || []).includes(i.id))) add('tie', 'Tie', 1, 'business formal — none in your closet');
   if (workouts) add('gym', 'Earbuds & water bottle', 1, `${workouts} workout${workouts === 1 ? '' : 's'}`);
   const beachDays = count('beach');
   if (trip.beach || beachDays) {
@@ -561,7 +624,7 @@ export function wearInTransit(plan) {
 export function packingText({ title, plan, extras, essentialsList }) {
   const lines = [title, ''];
   lines.push('CLOTHES');
-  for (const p of plan.pack) lines.push(`☐ ${p.item.name}${p.wears > 1 ? ` (${p.wears} days)` : ''}`);
+  for (const p of plan.pack) lines.push(`☐ ${p.item.name}${p.count > 1 ? ` × ${p.count}` : ''}${p.wears > 1 ? ` (${p.wears} days)` : ''}`);
   lines.push('', 'ESSENTIALS');
   for (const e of essentialsList) lines.push(`☐ ${e.label}${e.qty > 1 ? ` ×${e.qty}` : ''}`);
   if (extras?.length) {

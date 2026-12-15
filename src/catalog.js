@@ -91,6 +91,11 @@ export const TYPES = {
   sunglasses: { cat: 'accessory', label: 'Sunglasses', formality: 2, warmth: 0 },
   bag: { cat: 'accessory', label: 'Bag', formality: 2, warmth: 0 },
   watch: { cat: 'accessory', label: 'Watch / jewelry', formality: 3, warmth: 0 },
+  tie: { cat: 'accessory', label: 'Tie', formality: 5, warmth: 0 },
+  // socks: packed by the trip planner (one pair a day, one more per workout), not styled
+  socks: { cat: 'accessory', label: 'Socks (everyday)', formality: 2, warmth: 0, socks: 'everyday' },
+  dress_socks: { cat: 'accessory', label: 'Dress socks', formality: 4, warmth: 0, socks: 'dress' },
+  athletic_socks: { cat: 'accessory', label: 'Athletic socks', formality: 1, warmth: 0, socks: 'athletic' },
 };
 
 export const typesFor = (cat) => Object.entries(TYPES).filter(([, t]) => t.cat === cat).map(([key, t]) => ({ key, ...t }));
@@ -203,7 +208,13 @@ export const OCCASIONS = [
   { key: 'casual', label: 'Casual', target: 1.6, min: 1, max: 3 },
   { key: 'smart_casual', label: 'Smart casual', target: 2.6, min: 2, max: 4 },
   { key: 'office', label: 'Business casual', target: 3.2, min: 2, max: 4 },
-  { key: 'business', label: 'Business formal', target: 4.4, min: 3, max: 5 },
+  // Business formal (men): a dark matching suit, a long-sleeve dress shirt, a tie,
+  // leather dress shoes, dark dress socks, belt matched to the shoes. No sweaters,
+  // no short sleeves, no blazer-and-chinos. Overcoat or trench on top.
+  {
+    key: 'business', label: 'Business formal', target: 4.4, min: 3, max: 5, longSleeves: true, requires: 'suit_jacket',
+    only: { top: ['dress_shirt', 'blouse'], bottom: ['trousers', 'skirt'], shoes: ['dress_shoes', 'loafers', 'heels', 'flats'], outerwear: ['suit_jacket', 'overcoat', 'trench', 'pea_coat', 'rain_jacket'] },
+  },
   { key: 'date', label: 'Date night', target: 2.9, min: 2, max: 5 },
   { key: 'workout', label: 'Workout', target: 1, min: 1, max: 1, athletic: true },
   // Activity occasions: `only` limits a category to what works for the activity.
@@ -219,7 +230,7 @@ export const OCCASIONS = [
     key: 'beach', label: 'Beach / pool', target: 1.2, min: 1, max: 2, sporty: true, prefer: { sandals: 'Sandals for sand and pool decks' },
     only: { bottom: ['shorts', 'athletic_shorts', 'skirt'], shoes: ['sandals', 'boat_shoes', 'sneakers', 'leather_sneakers'] },
   },
-  { key: 'wedding', label: 'Wedding guest', target: 4.3, min: 3, max: 5 },
+  { key: 'wedding', label: 'Wedding guest', target: 4.3, min: 3, max: 5, longSleeves: true },
   { key: 'lounge', label: 'Lounge', target: 1, min: 1, max: 2 },
 ];
 

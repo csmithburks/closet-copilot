@@ -30,7 +30,7 @@ export default function OutfitCard({ outfit, images, title, subtitle, actions, o
       <View style={styles.items}>
         {items.map((it) => (
           <Pressable key={it.id} onPress={() => onPressItem && onPressItem(it)} style={{ width: size, marginRight: spacing.sm, marginBottom: spacing.sm }}>
-            <ItemThumb item={it} uri={images[it.id]} size={size} showLabel={!images[it.id]} />
+            <ItemThumb item={it} uri={images[it.baseId || it.id]} size={size} showLabel={!images[it.baseId || it.id]} />
             <Text style={styles.role}>{roleOf(it, items)}</Text>
             <Text style={styles.itemName} numberOfLines={1}>
               {it.name}

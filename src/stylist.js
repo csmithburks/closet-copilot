@@ -112,7 +112,8 @@ function outerwearNeed(ctx, occ) {
   if (occ.athletic) return band === 'cold' ? 'required' : band === 'cool' ? 'optional' : 'none';
   if (ctx.rain) return 'required';
   if (band === 'cold' || band === 'cool') return 'required';
-  if (band === 'hot') return occ.key === 'business' ? 'optional' : 'none';
+  if (occ.requires) return 'required';
+  if (band === 'hot') return 'none';
   if (band === 'warm') return occ.target >= 3.5 ? 'optional' : 'none';
   return 'optional';
 }
@@ -132,6 +133,8 @@ export function itemAllowed(item, ctx) {
     return !!t.athletic;
   }
   if (occ.only?.[t.cat] && !occ.only[t.cat].includes(item.type)) return false;
+  if (occ.longSleeves && isShortSleeve(item)) return false;
+  if (t.socks) return false; // socks are packed, not styled
   if (t.athletic && !['casual', 'lounge'].includes(occ.key) && !occ.sporty && !(vibe?.allowAthletic && occ.target < 3)) return false;
   if (f < occ.min - 0.5 || f > occ.max + 0.5) return false;
 
@@ -175,6 +178,10 @@ export const isUndershirt = (item) =>
 const COLLARED = ['oxford', 'dress_shirt', 'polo', 'knit_polo', 'linen_shirt'];
 export const fitsUnder = (top, shirt) =>
   top.type === 'sweater_vest' ? COLLARED.includes(shirt.type) : isUndershirt(shirt);
+
+// Short-sleeved unless the piece says otherwise.
+const SHORT_SLEEVED = ['tshirt', 'tank', 'polo', 'knit_polo', 'athletic_top', 'jersey'];
+export const isShortSleeve = (item) => typeOf(item).cat === 'top' && (item.shortSleeve ?? SHORT_SLEEVED.includes(item.type));
 
 // Pairings that never go together, e.g. a vest (gilet or sweater vest) with a T-shirt.
 const NEVER = [
@@ -366,6 +373,13 @@ export function scoreOutfit(items, ctx) {
     }
   }
 
+  // --- dress-code must-haves ---
+  if (occ.requires) {
+    const req = items.find((i) => i.type === occ.requires);
+    if (!req) minus(40, `${occ.label} needs a ${TYPES[occ.requires].label.toLowerCase()}`);
+    else if (bottom && req.color === bottom.color) plus(8, 'Matching suit jacket and trousers');
+  }
+
   // --- the right gear for the activity ---
   for (const [type, why] of Object.entries(occ.prefer || {})) {
     if (items.some((i) => i.type === type)) plus(6, why);
@@ -502,6 +516,10 @@ export function generateOutfits(items, ctx, count = 8) {
   else if (need === 'required') outers = outerPool.length ? outerPool : [null];
   else outers = [null, ...outerPool];
 
+  // A dress code's must-have (a suit jacket for business formal) is never left out when you own one.
+  const required = occ.requires && items.some((i) => i.type === occ.requires && itemAllowed(i, ctx)) ? occ.requires : null;
+  const missingRequired = (outfit) => !!required && !outfit.some((i) => i.type === required);
+
   // A sweater, quarter-zip, cardigan, hoodie or sweatshirt is never worn on its
   // own: it always gets a plain white, black or grey tee underneath (a sweater
   // vest gets a collared shirt).
@@ -522,7 +540,7 @@ export function generateOutfits(items, ctx, count = 8) {
       for (const o of outers) {
         const outfit = [...base, o, s].filter(Boolean);
         const sig = outfitSignature(outfit);
-        if (disliked.has(sig) || clashes(outfit)) continue;
+        if (disliked.has(sig) || clashes(outfit) || missingRequired(outfit)) continue;
         const r = scoreOutfit(outfit, ctx);
         if (need === 'required' && !o && outerPool.length === 0 && weatherBand(ctx.tempF) !== 'unknown') {
           r.cautions.unshift('Add outerwear to your closet for cold or rainy days');
@@ -560,7 +578,7 @@ export function generateOutfits(items, ctx, count = 8) {
         if (locked && typeOf(locked).cat === typeOf(add).cat && add !== locked && typeOf(add).cat === 'top') continue;
         const outfit = [...o.items, add];
         const sig = outfitSignature(outfit);
-        if (seen.has(sig) || disliked.has(sig) || clashes(outfit)) continue;
+        if (seen.has(sig) || disliked.has(sig) || clashes(outfit) || missingRequired(outfit)) continue;
         seen.add(sig);
         const r = scoreOutfit(outfit, ctx);
         if (r.raw > o.raw) extra.push({ items: outfit, signature: sig, ...r, rank: r.raw + (o.rank - o.raw) });
@@ -664,6 +682,12 @@ export function accessorize(outfit, items, ctx) {
       }
       if ((t >= 72 || occ.sporty) && !ctx.rain && !['office', 'business', 'wedding'].includes(occ.key)) put(pick(owned(['sunglasses'])));
     }
+    // A tie for business formal and weddings.
+    if (occ.key === 'business' || occ.key === 'wedding') {
+      const tie = pick(owned(['tie']));
+      if (tie) put(tie);
+      else tips.push('Add a conservative silk tie to finish this');
+    }
     if (occ.target >= 2.5) {
       const fam = shoes ? leatherOf(shoes.color) : null;
       put(pick(owned(['watch']), (w) => (fam && leatherOf(w.color) === fam ? 3 : 0)));
@@ -680,7 +704,7 @@ export function accessorize(outfit, items, ctx) {
     if (['office', 'business', 'date'].includes(occ.key) && tops.some((x) => ['dress_shirt', 'oxford'].includes(x.type)) && bottom && ['trousers', 'chinos'].includes(bottom.type)) {
       tips.push('Tuck the shirt in');
     }
-    if (occ.key === 'business' && bottom) tips.push(`Wear dark socks that match the ${COLOR_BY_KEY[bottom.color]?.label.toLowerCase() || ''} trousers`.replace('  ', ' '));
+    if (occ.key === 'business' && bottom) tips.push(`Dark dress socks that match the ${COLOR_BY_KEY[bottom.color]?.label.toLowerCase() || ''} trousers`.replace('  ', ' '));
     if (tops.length > 1 && occ.target < 2.5 && tops.some((x) => x.type === 'quarter_zip' || x.type === 'cardigan')) {
       tips.push('Let the shirt collar or hem show under the layer');
     }
@@ -708,7 +732,7 @@ export function roleOf(item, outfitItems) {
   if (t.cat === 'bottom') return ['shorts', 'athletic_shorts'].includes(item.type) ? 'Shorts' : item.type === 'skirt' ? 'Skirt' : 'Pants';
   if (t.cat === 'onepiece') return 'Outfit';
   if (t.cat === 'shoes') return 'Shoes';
-  return { belt: 'Belt', hat: 'Hat', beanie: 'Hat', brim_hat: 'Hat', scarf: 'Scarf', gloves: 'Gloves', sunglasses: 'Shades', watch: 'Watch', bag: 'Bag' }[item.type] || 'Extra';
+  return { tie: 'Tie', belt: 'Belt', hat: 'Hat', beanie: 'Hat', brim_hat: 'Hat', scarf: 'Scarf', gloves: 'Gloves', sunglasses: 'Shades', watch: 'Watch', bag: 'Bag' }[item.type] || 'Extra';
 }
 
 // Display order, outside in: coat, jacket, layer, shirt, belt, pants, shoes, extras.

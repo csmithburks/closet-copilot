@@ -7,7 +7,7 @@ import { CATEGORIES, COLORS, COLOR_BY_KEY, DETAILS, FITS, FORMALITY_LABELS, MATE
 import { confirm, notify } from '../dialogs';
 import { AESTHETICS } from '../aesthetics';
 import { autoTag } from '../ai';
-import { needsUnder, typeOf } from '../stylist';
+import { isShortSleeve, needsUnder } from '../stylist';
 import { pickPhoto } from '../photo';
 import { canCleanPhotos, cleanPhoto } from '../cleanup';
 import { colors, radius, serif, spacing } from '../theme';
@@ -363,6 +363,34 @@ export default function ItemEditor({ visible, item, imageUri, backUri, origUri, 
             </View>
           )}
 
+          {draft.type && TYPES[draft.type]?.cat === 'top' && (
+            <View style={styles.switchRow}>
+              <View style={{ flex: 1, paddingRight: spacing.md }}>
+                <Text style={styles.label}>Short sleeves</Text>
+                <Text style={styles.optional}>Never used for business formal or weddings.</Text>
+              </View>
+              <Switch value={isShortSleeve(draft)} onValueChange={(v) => set({ shortSleeve: v })} />
+            </View>
+          )}
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, paddingRight: spacing.md }}>
+              <Text style={styles.label}>{draft.type && TYPES[draft.type]?.socks ? 'Pairs you own' : 'Identical ones you own'}</Text>
+              <Text style={styles.optional}>
+                {draft.type && TYPES[draft.type]?.socks ? 'The trip planner packs from these.' : 'e.g. 3 of the same white tee — trips can use each one.'}
+              </Text>
+            </View>
+            <View style={styles.stepper}>
+              <Pressable hitSlop={6} onPress={() => set({ quantity: Math.max(1, (draft.quantity || 1) - 1) })} style={styles.stepBtn}>
+                <Text style={styles.stepText}>−</Text>
+              </Pressable>
+              <Text style={styles.stepNum}>{draft.quantity || 1}</Text>
+              <Pressable hitSlop={6} onPress={() => set({ quantity: Math.min(30, (draft.quantity || 1) + 1) })} style={styles.stepBtn}>
+                <Text style={styles.stepText}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+
           <View style={styles.switchRow}>
             <Text style={styles.label}>Visible logo or graphic</Text>
             <Switch value={!!draft.graphic} onValueChange={(v) => set({ graphic: v })} />
@@ -444,6 +472,10 @@ const styles = StyleSheet.create({
   aiBtn: { backgroundColor: colors.accent, borderRadius: 999, paddingVertical: 12, alignItems: 'center', marginBottom: spacing.sm },
   aiBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   aiNote: { color: colors.good, fontSize: 13, lineHeight: 18, marginBottom: spacing.md },
+  stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 999 },
+  stepBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  stepText: { color: colors.text, fontSize: 20, fontWeight: '600' },
+  stepNum: { color: colors.text, fontSize: 16, fontWeight: '700', minWidth: 22, textAlign: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md },
   photoBtns: { flex: 1, marginLeft: spacing.lg, justifyContent: 'center' },
   photoBtn: {
